@@ -1,0 +1,233 @@
+export interface CityLocation {
+  slug: string;
+  name: string;
+  unit: 'C' | 'F';
+  region: 'us' | 'intl';
+  tz: string;
+  station: string;
+  resolve_source: 'wunderground' | 'noaa' | 'hko';
+}
+
+export const MONTHS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+] as const;
+
+export const IRAN_TZ_NAME = 'Asia/Tehran';
+
+export const US_CITIES = new Set<string>([
+  'atlanta',
+  'austin',
+  'chicago',
+  'dallas',
+  'denver',
+  'houston',
+  'los-angeles',
+  'miami',
+  'nyc',
+  'seattle',
+]);
+
+export const GEO_UPGRADED_CITIES = new Set<string>([
+  'jeddah',
+  'tel-aviv',
+  'seoul',
+  'mexico-city',
+  'toronto',
+  'madrid',
+  'milan',
+  'paris',
+  'houston',
+  'miami',
+  'nyc',
+  'kuala-lumpur',
+  'shanghai',
+  'buenos-aires',
+  'denver',
+]);
+
+export const GEM_PRUNED_CITIES = new Set<string>(['jeddah', 'seoul', 'tel-aviv']);
+
+export const LOCATIONS: Record<string, CityLocation> = {
+  ankara: { slug: 'ankara', name: 'Ankara', unit: 'C', region: 'intl', tz: 'Europe/Istanbul', station: 'LTAC', resolve_source: 'wunderground' },
+  atlanta: { slug: 'atlanta', name: 'Atlanta', unit: 'F', region: 'us', tz: 'America/New_York', station: 'KATL', resolve_source: 'wunderground' },
+  austin: { slug: 'austin', name: 'Austin', unit: 'F', region: 'us', tz: 'America/Chicago', station: 'KAUS', resolve_source: 'wunderground' },
+  'buenos-aires': { slug: 'buenos-aires', name: 'Buenos Aires', unit: 'C', region: 'intl', tz: 'America/Argentina/Buenos_Aires', station: 'SAEZ', resolve_source: 'wunderground' },
+  'cape-town': { slug: 'cape-town', name: 'Cape Town', unit: 'C', region: 'intl', tz: 'Africa/Johannesburg', station: 'FACT', resolve_source: 'wunderground' },
+  chicago: { slug: 'chicago', name: 'Chicago', unit: 'F', region: 'us', tz: 'America/Chicago', station: 'KORD', resolve_source: 'wunderground' },
+  dallas: { slug: 'dallas', name: 'Dallas', unit: 'F', region: 'us', tz: 'America/Chicago', station: 'KDAL', resolve_source: 'wunderground' },
+  denver: { slug: 'denver', name: 'Denver', unit: 'F', region: 'us', tz: 'America/Denver', station: 'KDEN', resolve_source: 'wunderground' },
+  'hong-kong': { slug: 'hong-kong', name: 'Hong Kong', unit: 'C', region: 'intl', tz: 'Asia/Hong_Kong', station: 'HKO', resolve_source: 'hko' },
+  houston: { slug: 'houston', name: 'Houston', unit: 'F', region: 'us', tz: 'America/Chicago', station: 'KHOU', resolve_source: 'wunderground' },
+  istanbul: { slug: 'istanbul', name: 'Istanbul', unit: 'C', region: 'intl', tz: 'Europe/Istanbul', station: 'LTFM', resolve_source: 'wunderground' },
+  jeddah: { slug: 'jeddah', name: 'Jeddah', unit: 'C', region: 'intl', tz: 'Asia/Riyadh', station: 'OEJN', resolve_source: 'wunderground' },
+  'kuala-lumpur': { slug: 'kuala-lumpur', name: 'Kuala Lumpur', unit: 'C', region: 'intl', tz: 'Asia/Kuala_Lumpur', station: 'WMKK', resolve_source: 'wunderground' },
+  'los-angeles': { slug: 'los-angeles', name: 'Los Angeles', unit: 'F', region: 'us', tz: 'America/Los_Angeles', station: 'KLAX', resolve_source: 'wunderground' },
+  madrid: { slug: 'madrid', name: 'Madrid', unit: 'C', region: 'intl', tz: 'Europe/Madrid', station: 'LEMD', resolve_source: 'wunderground' },
+  'mexico-city': { slug: 'mexico-city', name: 'Mexico City', unit: 'C', region: 'intl', tz: 'America/Mexico_City', station: 'MMMX', resolve_source: 'wunderground' },
+  miami: { slug: 'miami', name: 'Miami', unit: 'F', region: 'us', tz: 'America/New_York', station: 'KMIA', resolve_source: 'wunderground' },
+  milan: { slug: 'milan', name: 'Milan', unit: 'C', region: 'intl', tz: 'Europe/Rome', station: 'LIML', resolve_source: 'wunderground' },
+  munich: { slug: 'munich', name: 'Munich', unit: 'C', region: 'intl', tz: 'Europe/Berlin', station: 'EDDM', resolve_source: 'wunderground' },
+  nyc: { slug: 'nyc', name: 'New York', unit: 'F', region: 'us', tz: 'America/New_York', station: 'KLGA', resolve_source: 'wunderground' },
+  paris: { slug: 'paris', name: 'Paris', unit: 'C', region: 'intl', tz: 'Europe/Paris', station: 'LFPB', resolve_source: 'wunderground' },
+  seattle: { slug: 'seattle', name: 'Seattle', unit: 'F', region: 'us', tz: 'America/Los_Angeles', station: 'KSEA', resolve_source: 'wunderground' },
+  seoul: { slug: 'seoul', name: 'Seoul', unit: 'C', region: 'intl', tz: 'Asia/Seoul', station: 'RKSI', resolve_source: 'wunderground' },
+  shanghai: { slug: 'shanghai', name: 'Shanghai', unit: 'C', region: 'intl', tz: 'Asia/Shanghai', station: 'ZSPD', resolve_source: 'wunderground' },
+  singapore: { slug: 'singapore', name: 'Singapore', unit: 'C', region: 'intl', tz: 'Asia/Singapore', station: 'WSSS', resolve_source: 'wunderground' },
+  'tel-aviv': { slug: 'tel-aviv', name: 'Tel Aviv', unit: 'C', region: 'intl', tz: 'Asia/Jerusalem', station: 'LLBG', resolve_source: 'wunderground' },
+  tokyo: { slug: 'tokyo', name: 'Tokyo', unit: 'C', region: 'intl', tz: 'Asia/Tokyo', station: 'RJTT', resolve_source: 'wunderground' },
+  toronto: { slug: 'toronto', name: 'Toronto', unit: 'C', region: 'intl', tz: 'America/Toronto', station: 'CYYZ', resolve_source: 'wunderground' },
+};
+
+const NAME_TO_SLUG: Record<string, string> = Object.fromEntries(
+  Object.values(LOCATIONS).map((loc) => [loc.name.toLowerCase(), loc.slug]),
+);
+
+export function getCitySlugFromName(nameStr: string): string {
+  const low = (nameStr || '').trim().toLowerCase();
+  if (low in NAME_TO_SLUG) {
+    return NAME_TO_SLUG[low];
+  }
+  return low.replace(/\s+/g, '-');
+}
+
+export function getCityName(slug: string, fallback?: string): string {
+  return LOCATIONS[slug]?.name || fallback || slug;
+}
+
+export function buildPolymarketUrl(citySlug: string, dateStr: string, isMin = false): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || '');
+  if (!match) return 'https://polymarket.com';
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const month = MONTHS[monthIdx];
+  if (!month) return 'https://polymarket.com';
+  const kind = isMin ? 'lowest' : 'highest';
+  return `https://polymarket.com/event/${kind}-temperature-in-${citySlug}-on-${month}-${day}-${year}`;
+}
+
+export function formatIranDateTime(isoOrDate: string | Date): string {
+  const dt = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(dt.getTime())) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: IRAN_TZ_NAME,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(dt);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+    return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
+  } catch {
+    return `${dt.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  }
+}
+
+export function formatIranDate(isoOrDate: string | Date): string {
+  const dt = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(dt.getTime())) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: IRAN_TZ_NAME,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(dt);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+    return `${get('year')}-${get('month')}-${get('day')}`;
+  } catch {
+    return dt.toISOString().slice(0, 10);
+  }
+}
+
+export function formatIranTimeRange(lockedAt?: string | null, closedAt?: string | null): string {
+  if (!lockedAt || !closedAt) return '-';
+  const d1 = new Date(lockedAt);
+  const d2 = new Date(closedAt);
+  if (Number.isNaN(d1.getTime()) || Number.isNaN(d2.getTime())) return '-';
+  const fmt = (d: Date) => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: IRAN_TZ_NAME,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(d);
+      const get = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+      return `${get('hour')}:${get('minute')}`;
+    } catch {
+      return d.toISOString().slice(11, 16);
+    }
+  };
+  return `${fmt(d1)} → ${fmt(d2)}`;
+}
+
+export interface LocalDayStatusResult {
+  kind: 'local_day_open' | 'awaiting_settlement';
+  remainingSeconds: number;
+}
+
+export function localDayStatus(dateStr: string, tzName: string, now: Date = new Date()): LocalDayStatusResult {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || '');
+  if (!match) {
+    return { kind: 'awaiting_settlement', remainingSeconds: 0 };
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  // Compute UTC timestamp corresponding to 23:59:59 on target local date in tzName
+  try {
+    // Approximate midnight UTC of next day, then adjust by timezone offset
+    const nextDayUtc = Date.UTC(year, month - 1, day + 1, 0, 0, 0);
+    const probe = new Date(nextDayUtc);
+    const localParts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tzName || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(probe);
+    const get = (t: string) => Number(localParts.find((p) => p.type === t)?.value || '0');
+    const localAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+    const offsetMs = localAsUtc - nextDayUtc;
+    const endOfLocalDayUtc = nextDayUtc - offsetMs;
+    const remainingSeconds = Math.floor((endOfLocalDayUtc - now.getTime()) / 1000);
+    if (remainingSeconds > 0) {
+      return { kind: 'local_day_open', remainingSeconds };
+    }
+    return { kind: 'awaiting_settlement', remainingSeconds: 0 };
+  } catch {
+    const endUtc = Date.UTC(year, month - 1, day + 1, 0, 0, 0);
+    const remainingSeconds = Math.floor((endUtc - now.getTime()) / 1000);
+    if (remainingSeconds > 0) {
+      return { kind: 'local_day_open', remainingSeconds };
+    }
+    return { kind: 'awaiting_settlement', remainingSeconds: 0 };
+  }
+}
+
+export function hoursLeftStr(hours: number | null | undefined): string {
+  if (hours == null || Number.isNaN(hours)) return '';
+  const totalMinutes = Math.max(0, Math.round(hours * 60));
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${h}h ${m}m remaining`;
+}

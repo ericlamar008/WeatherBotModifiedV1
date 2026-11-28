@@ -1,0 +1,544 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  EntryOrderType,
+  ExecutionMode,
+  ExitPolicy,
+  PositionState,
+  SystemHealth,
+  TriggerReason,
+  buildExitPlan,
+  computeProfitRatchetFloor,
+  computeSmartAutopilotParams,
+  evaluatePendingEntry,
+  evaluateTrigger,
+  roundToTick,
+  sanitizeSensitiveText,
+  simulateSell,
+  validateExitRules,
+  type ExitRuleConfig,
+  type MarketSnapshot,
+  type PositionRecord,
+} from './autoExitEngine';
+import {
+  calcCentConsistentPct,
+  enrichMarketWithSmartGate,
+  isExactBucketHit,
+  isWithinOneBucketHit,
+  labelForRange,
+  parseCsvLine,
+  studentTCdf5,
+  type MarketRecord,
+} from './calibrationEngine';
+import {
+  computeOrderbookMetrics,
+  isValidClobTokenId,
+} from './clobOrderbookService';
+import {
+  DEFAULT_SIGNAL_GUARD_CONFIG,
+  computeHistoricalGateBacktest,
+  evaluateBucketSignalHealth,
+  evaluateDiurnalMetarFeasibility,
+} from './signalQualityEngine';
+
+function makePosition(overrides: Partial<PositionRecord> = {}): PositionRecord {
+  return {
+    positionId: 'ankara:2026-11-29:1001',
+    city: 'ankara',
+    cityName: 'آنکارا',
+    date: '2026-11-29',
+    marketId: '1001',
+    tokenId: 'tok_1001',
+    side: 'YES',
+    marketType: 'max',
+    bucketLabel: '10C',
+    entryPrice: 0.25,
+    quantityShares: 60,
+    usdcAmount: 15,
+    tickSize: 0.01,
+    executionMode: ExecutionMode.SHADOW,
+    entryOrderType: EntryOrderType.IMMEDIATE_MARKETABLE,
+    smartAutopilot: true,
+    state: PositionState.WATCHING,
+    ...overrides,
+  };
+}
+
+function makeRules(overrides: Partial<ExitRuleConfig> = {}): ExitRuleConfig {
+  return {
+    positionId: 'ankara:2026-11-29:1001',
+    autoExitEnabled: true,
+    tpEnabled: true,
+    tpPrice: 0.42,
+    slEnabled: true,
+    slPrice: 0.17,
+    trailingStopEnabled: true,
+    trailingOffsetPct: 8,
+    trailingActivationPct: 18,
+    profitRatchetEnabled: true,
+    breakEvenTriggerPct: 15,
+    slConfirmWithModel: true,
+    slConfirmTicks: 2,
+    slBreachCount: 0,
+    peakBid: 0.25,
+    metarAutoStop: true,
+    autoSell99c: true,
+    exitPolicy: ExitPolicy.MARKETABLE_FAK,
+    maxSlippagePct: 2,
+    version: 1,
+    ...overrides,
+  };
+}
+
+describe('autoExitEngine', () => {
+  it('computes Smart Auto-Pilot parameters for IMMEDIATE and CONDITIONAL_LIMIT_GTC', () => {
+    const imm = computeSmartAutopilotParams(0.25, 0.24, 0.45, 0.38, 0.25, EntryOrderType.IMMEDIATE_MARKETABLE);
+    assert.equal(imm.entryPrice, 0.25);
+    assert.equal(imm.limitBuyPrice, null);
+    assert.ok(imm.tpPrice > imm.entryPrice && imm.tpPrice >= 0.44);
+    assert.ok(imm.slPrice > 0 && imm.slPrice < imm.entryPrice);
+    assert.equal(validateExitRules(imm.entryPrice, true, imm.tpPrice, true, imm.slPrice).valid, true);
+
+    const gtc = computeSmartAutopilotParams(0.3, 0.28, 0.45, 0.38, 0.2, EntryOrderType.CONDITIONAL_LIMIT_GTC);
+    assert.ok(gtc.limitBuyPrice !== null && gtc.limitBuyPrice < 0.3);
+    assert.equal(gtc.entryPrice, gtc.limitBuyPrice);
+    assert.equal(validateExitRules(gtc.entryPrice, true, gtc.tpPrice, true, gtc.slPrice).valid, true);
+  });
+
+  it('validates exit rule invariants (0 < SL < Entry < TP < 1)', () => {
+    assert.equal(validateExitRules(0.25, true, 0.4, true, 0.18).valid, true);
+    assert.equal(validateExitRules(0.25, true, 0.25, true, 0.18).valid, false);
+    assert.equal(validateExitRules(0.25, true, 0.4, true, 0.25).valid, false);
+    assert.equal(validateExitRules(0.25, true, 1.0, true, 0.18).valid, false);
+    assert.equal(validateExitRules(0.0, true, 0.4, true, 0.18).valid, false);
+  });
+
+  it('computes Profit Ratchet floors across stages and near-TP protection', () => {
+    assert.equal(computeProfitRatchetFloor(0.25, 0.27, 0.45).floorPrice, null);
+
+    const stage1 = computeProfitRatchetFloor(0.25, 0.29, 0.55); // +16%
+    assert.ok(stage1.floorPrice !== null && stage1.floorPrice >= 0.26);
+
+    const stage4 = computeProfitRatchetFloor(0.25, 0.42, 0.65); // +68%
+    assert.ok(stage4.floorPrice !== null && stage4.floorPrice >= 0.35);
+
+    const nearTp = computeProfitRatchetFloor(0.25, 0.31, 0.32); // 85.7% of target span -> raises floor above stage 1
+    assert.ok(nearTp.floorPrice !== null && nearTp.floorPrice >= 0.29 && nearTp.stageLabel?.includes('TP'));
+  });
+
+  it('evaluates trigger priority: METAR > 99.5c > TP > Ratchet > Trailing > Anti-Whipsaw SL', () => {
+    const now = Date.now();
+    const pos = makePosition();
+
+    // Priority 1: METAR elimination fires immediately even with low bid
+    const metarRules = makeRules();
+    const metarDec = evaluateTrigger(
+      pos,
+      metarRules,
+      { tokenId: pos.tokenId, bestBid: 0.05, bestAsk: 0.06, timestampMs: now, intradayEliminated: true },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(metarDec.shouldExit, true);
+    assert.equal(metarDec.reason, TriggerReason.METAR_ELIMINATED);
+
+    // Priority 2: 99.5c auto-sell beats TP
+    const auto99Dec = evaluateTrigger(
+      pos,
+      makeRules(),
+      { tokenId: pos.tokenId, bestBid: 0.996, bestAsk: 0.999, timestampMs: now },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(auto99Dec.shouldExit, true);
+    assert.equal(auto99Dec.reason, TriggerReason.AUTO_SELL_99C);
+
+    // Priority 3: Take-Profit
+    const tpDec = evaluateTrigger(
+      pos,
+      makeRules(),
+      { tokenId: pos.tokenId, bestBid: 0.43, bestAsk: 0.44, timestampMs: now },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(tpDec.shouldExit, true);
+    assert.equal(tpDec.reason, TriggerReason.TAKE_PROFIT);
+
+    // Priority 4: Profit Ratchet after reaching peak
+    const ratchetRules = makeRules({ peakBid: 0.36 }); // +44% -> stage 3 floor ~0.31
+    const ratchetDec = evaluateTrigger(
+      pos,
+      ratchetRules,
+      { tokenId: pos.tokenId, bestBid: 0.3, bestAsk: 0.31, timestampMs: now },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(ratchetDec.shouldExit, true);
+    assert.equal(ratchetDec.reason, TriggerReason.PROFIT_RATCHET);
+
+    // Priority 5: Trailing Stop (when profit ratchet disabled)
+    const trailRules = makeRules({ profitRatchetEnabled: false, peakBid: 0.35, trailingOffsetPct: 8 });
+    const trailDec = evaluateTrigger(
+      pos,
+      trailRules,
+      { tokenId: pos.tokenId, bestBid: 0.31, bestAsk: 0.32, timestampMs: now },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(trailDec.shouldExit, true);
+    assert.equal(trailDec.reason, TriggerReason.TRAILING_STOP);
+
+    // Priority 6: Anti-whipsaw SL requires 2 consecutive ticks when model is strong
+    const slRules = makeRules({ slPrice: 0.17, slConfirmTicks: 2, slBreachCount: 0 });
+    const tick1 = evaluateTrigger(
+      pos,
+      slRules,
+      { tokenId: pos.tokenId, bestBid: 0.16, bestAsk: 0.17, timestampMs: now, modelFairPrice: 0.3 },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(tick1.shouldExit, false);
+    assert.equal(slRules.slBreachCount, 1);
+
+    const tick2 = evaluateTrigger(
+      pos,
+      slRules,
+      { tokenId: pos.tokenId, bestBid: 0.16, bestAsk: 0.17, timestampMs: now, modelFairPrice: 0.3 },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(tick2.shouldExit, true);
+    assert.equal(tick2.reason, TriggerReason.STOP_LOSS);
+
+    // Catastrophic drop bypasses anti-whipsaw immediately
+    const crashRules = makeRules({ slPrice: 0.2, slConfirmTicks: 2, slBreachCount: 0 });
+    const crashDec = evaluateTrigger(
+      pos,
+      crashRules,
+      { tokenId: pos.tokenId, bestBid: 0.1, bestAsk: 0.11, timestampMs: now, modelFairPrice: 0.3 },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(crashDec.shouldExit, true);
+    assert.equal(crashDec.reason, TriggerReason.STOP_LOSS);
+
+    // Stale snapshot guard blocks non-METAR exit
+    const staleDec = evaluateTrigger(
+      pos,
+      makeRules(),
+      { tokenId: pos.tokenId, bestBid: 0.5, bestAsk: 0.51, timestampMs: now - 10_000 },
+      SystemHealth.HEALTHY,
+      now,
+      5000,
+    );
+    assert.equal(staleDec.shouldExit, false);
+    assert.match(staleDec.details, /stale/i);
+  });
+
+  it('evaluates pending conditional limit entries and METAR cancellation', () => {
+    const pos = makePosition({
+      entryOrderType: EntryOrderType.CONDITIONAL_LIMIT_GTC,
+      limitBuyPrice: 0.22,
+      state: PositionState.ENTRY_PENDING,
+    });
+    const rules = makeRules();
+
+    const metarCancel = evaluatePendingEntry(pos, rules, {
+      tokenId: pos.tokenId,
+      bestBid: 0.03,
+      bestAsk: 0.05,
+      intradayEliminated: true,
+    });
+    assert.equal(metarCancel.action, 'CANCEL_METAR');
+
+    const fill = evaluatePendingEntry(pos, rules, {
+      tokenId: pos.tokenId,
+      bestBid: 0.2,
+      bestAsk: 0.22,
+      intradayEliminated: false,
+    });
+    assert.equal(fill.action, 'FILL_ENTRY');
+    assert.equal(fill.fillPrice, 0.22);
+
+    const wait = evaluatePendingEntry(pos, rules, {
+      tokenId: pos.tokenId,
+      bestBid: 0.24,
+      bestAsk: 0.25,
+      intradayEliminated: false,
+    });
+    assert.equal(wait.action, 'NONE');
+  });
+
+  it('builds exit plans and simulates FAK/FOK fills with slippage guard', () => {
+    const pos = makePosition({ quantityShares: 100 });
+    const rules = makeRules({ exitPolicy: ExitPolicy.MARKETABLE_FOK, maxSlippagePct: 2 });
+    const decision = {
+      shouldExit: true,
+      reason: TriggerReason.TAKE_PROFIT,
+      observedBestBid: 0.45,
+      triggerPrice: 0.42,
+      ruleVersion: 1,
+      details: 'TP',
+    };
+    const plan = buildExitPlan(pos, rules, decision);
+    assert.equal(plan.allowed, true);
+    assert.equal(plan.orderType, 'FOK');
+
+    const thinBook: MarketSnapshot = {
+      tokenId: pos.tokenId,
+      bestBid: 0.45,
+      bestAsk: 0.46,
+      bids: [{ price: 0.45, size: 40 }],
+    };
+    const fokRejected = simulateSell(plan, thinBook, ExecutionMode.SHADOW);
+    assert.equal(fokRejected.ok, false);
+    assert.equal(fokRejected.status, 'REJECTED');
+
+    const fakPlan = buildExitPlan(pos, makeRules({ exitPolicy: ExitPolicy.MARKETABLE_FAK }), decision);
+    const fakPartial = simulateSell(fakPlan, thinBook, ExecutionMode.PAPER);
+    assert.equal(fakPartial.ok, true);
+    assert.equal(fakPartial.status, 'PARTIAL');
+    assert.equal(fakPartial.filledShares, 40);
+    assert.equal(fakPartial.remainingShares, 60);
+  });
+
+  it('redacts sensitive credentials and proxies and rounds to tick', () => {
+    assert.equal(roundToTick(0.257, 0.01, 'down'), 0.25);
+    assert.equal(roundToTick(0.251, 0.01, 'up'), 0.26);
+    const raw = `https://user:secret@proxy.local 0x${'a'.repeat(64)}`;
+    const clean = sanitizeSensitiveText(raw);
+    assert.ok(!clean.includes('secret'));
+    assert.ok(!clean.includes('aaaa'));
+  });
+});
+
+describe('calibrationEngine', () => {
+  it('computes Student-t CDF (df=5), bucket hit checks, and cent-consistent PnL', () => {
+    assert.ok(Math.abs(studentTCdf5(0) - 0.5) < 1e-6);
+    assert.ok(studentTCdf5(2.5) > 0.95);
+    assert.ok(studentTCdf5(-2.5) < 0.05);
+
+    assert.equal(isExactBucketHit(12.3, 12.1, false), true);
+    assert.equal(isExactBucketHit(12.6, 12.1, false), false);
+    assert.equal(isExactBucketHit(72.4, 71.5, true), true);
+    assert.equal(isWithinOneBucketHit(13.0, 12.0, false), true);
+
+    const pnl = calcCentConsistentPct(0.25, 0.4);
+    assert.equal(pnl.entryCents, 25);
+    assert.equal(pnl.exitCents, 40);
+    assert.equal(pnl.pct, 60);
+
+    assert.equal(labelForRange([-999, 8], '°C'), '≤8°C');
+    assert.equal(labelForRange([12, 999], '°C'), '≥12°C');
+    assert.equal(labelForRange([10, 10], '°C'), '10°C');
+    assert.deepEqual(parseCsvLine('a,"b,c",d'), ['a', 'b,c', 'd']);
+  });
+
+  it('enriches markets with Smart Gate and eliminates METAR-crossed buckets', () => {
+    const market: MarketRecord = {
+      city: 'ankara',
+      date: '2026-11-29',
+      unit: 'C',
+      status: 'open',
+      market_type: 'max',
+      forecast_mean: 11.2,
+      forecast_mean_shadow: 11.0,
+      sigma: 1.0,
+      observed_intraday_temp: 10.6,
+      full_distribution: [
+        { market_id: 'm1', range: [-999, 9], yes_price: 0.02 },
+        { market_id: 'm2', range: [10, 10], yes_price: 0.08 },
+        { market_id: 'm3', range: [11, 11], yes_price: 0.35 },
+        { market_id: 'm4', range: [12, 999], yes_price: 0.25 },
+      ],
+    };
+
+    const enriched = enrichMarketWithSmartGate(market, null);
+    const dist = enriched.full_distribution!;
+    // high=9 -> 9.49 < 10.6 eliminated; high=10 -> 10.49 < 10.6 eliminated
+    assert.equal(dist[0].intraday_eliminated, true);
+    assert.equal(dist[0].smart_model_prob, 0);
+    assert.equal(dist[1].intraday_eliminated, true);
+    assert.equal(dist[1].smart_model_prob, 0);
+    assert.equal(dist[2].intraday_eliminated, false);
+    assert.equal(dist[3].intraday_eliminated, false);
+
+    const probSum = dist.reduce((acc, b) => acc + (b.smart_model_prob || 0), 0);
+    assert.ok(Math.abs(probSum - 1.0) < 0.01);
+    assert.ok(enriched.smart_main_market_id === 'm3' || enriched.smart_main_market_id === 'm4');
+  });
+});
+
+describe('signalQualityEngine & Liquidity Vacuum Guard', () => {
+  it('flags Istanbul Nov 20 forensic scenario as FRAGILE / hardBlocked', () => {
+    const istanbulNov20: MarketRecord = {
+      city: 'istanbul',
+      date: '2026-11-20',
+      unit: '°C',
+      status: 'open',
+      market_type: 'max',
+      forecast_mean: 22.15,
+      smart_forecast_mean: 22.15,
+      sigma: 1.055,
+      smart_sigma: 1.055,
+      full_distribution: [
+        {
+          market_id: '7136537',
+          range: [21, 21],
+          yes_price: 0.36,
+          yes_price_10m_change: 0.06,
+        },
+        {
+          market_id: '7136538',
+          range: [22, 22],
+          yes_price: 0.58,
+          best_bid: 0.48,
+          best_ask: 0.68,
+          bid_ask_spread: 0.2,
+          smart_model_prob: 0.45,
+          yes_price_10m_change: -0.07,
+        },
+      ],
+    };
+
+    const health = evaluateBucketSignalHealth(
+      istanbulNov20,
+      istanbulNov20.full_distribution![1],
+      null,
+      DEFAULT_SIGNAL_GUARD_CONFIG,
+      'YES',
+    );
+    assert.equal(health.tier, 'FRAGILE');
+    assert.equal(health.hardBlocked, true);
+    assert.ok(health.score < 40);
+    assert.equal(health.crossBucketShift, true);
+    const codes = new Set(health.flags.map((f) => f.code));
+    assert.ok(codes.has('WIDE_SPREAD'));
+    assert.ok(codes.has('NEGATIVE_MODEL_EDGE'));
+    assert.ok(codes.has('BOUNDARY_FRAGILE'));
+    assert.ok(codes.has('CROSS_BUCKET_SHIFT'));
+  });
+
+  it('hard-vetoes zero model fair value (0c) as NO_TRADE', () => {
+    const mkt: MarketRecord = {
+      city: 'chicago',
+      date: '2026-11-24',
+      unit: '°F',
+      status: 'open',
+      market_type: 'max',
+      smart_forecast_mean: 45.0,
+      smart_sigma: 1.5,
+      full_distribution: [
+        { market_id: 'm0', range: [50, 51], yes_price: 0.59, smart_model_prob: 0.0 },
+      ],
+    };
+    const health = evaluateBucketSignalHealth(mkt, mkt.full_distribution![0], null, DEFAULT_SIGNAL_GUARD_CONFIG, 'YES');
+    assert.equal(health.tier, 'NO_TRADE');
+    assert.equal(health.hardBlocked, true);
+    assert.ok(health.flags.some((f) => f.code === 'ZERO_MODEL_FAIR'));
+  });
+
+  it('detects two-sided diurnal METAR heating stall only after midday', () => {
+    const mkt: MarketRecord = {
+      city: 'istanbul',
+      date: '2026-11-20',
+      unit: '°C',
+      market_type: 'max',
+      observed_intraday_temp: 19.0,
+      full_distribution: [{ market_id: 'b22', range: [22, 22], yes_price: 0.45, smart_model_prob: 0.5 }],
+    };
+    const bucket = mkt.full_distribution![0];
+    // Morning 09:00 local -> plenty of heating hours left -> NONE
+    assert.equal(evaluateDiurnalMetarFeasibility(mkt, bucket, new Date(), 9.0).level, 'NONE');
+    // Late afternoon 16:45 local with 2.5C gap remaining -> CRITICAL
+    const late = evaluateDiurnalMetarFeasibility(mkt, bucket, new Date(), 16.75);
+    assert.equal(late.level, 'CRITICAL');
+    assert.ok(late.message && late.message.includes('توقف گرمایش'));
+  });
+
+  it('blocks blind Profit Ratchet exit during Liquidity Vacuum (Istanbul Nov 25 scenario) while preserving METAR emergency exit', () => {
+    const now = Date.now();
+    const pos = makePosition({ entryPrice: 0.52 });
+    const rules = makeRules({
+      peakBid: 0.7, // +34.6% -> stage 2 floor ~0.58
+      tpPrice: 0.85,
+      slPrice: 0.35,
+      liquidityVacuumGuardEnabled: true,
+      liquidityVacuumMaxGap: 0.08,
+    });
+
+    // Mid = 0.645, BestBid = 0.40 -> 24.5c vacuum gap -> must NOT panic-dump on ratchet!
+    const vacDecision = evaluateTrigger(
+      pos,
+      rules,
+      { tokenId: pos.tokenId, bestBid: 0.4, bestAsk: 0.89, midPrice: 0.645, timestampMs: now },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(vacDecision.shouldExit, false);
+    assert.equal(vacDecision.liquidityVacuumBlocked, true);
+    assert.equal(vacDecision.reason, TriggerReason.PROFIT_RATCHET);
+
+    // Normal liquid drop (Mid = 0.41, BestBid = 0.40 -> 1c gap) -> fires ratchet normally!
+    const liquidDecision = evaluateTrigger(
+      pos,
+      rules,
+      { tokenId: pos.tokenId, bestBid: 0.4, bestAsk: 0.42, midPrice: 0.41, timestampMs: now },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(liquidDecision.shouldExit, true);
+    assert.equal(liquidDecision.reason, TriggerReason.PROFIT_RATCHET);
+
+    // METAR elimination MUST still fire even during a liquidity vacuum
+    const metarDecision = evaluateTrigger(
+      pos,
+      rules,
+      { tokenId: pos.tokenId, bestBid: 0.4, bestAsk: 0.89, midPrice: 0.645, timestampMs: now, intradayEliminated: true },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(metarDecision.shouldExit, true);
+    assert.equal(metarDecision.reason, TriggerReason.METAR_ELIMINATED);
+  });
+
+  it('computes L2 CLOB OBI, Top-5 USD depth, Liquidity Pull %, and validates token IDs', () => {
+    assert.equal(isValidClobTokenId('1234567890abcdef'), true);
+    assert.equal(isValidClobTokenId('../evil?x=1'), false);
+
+    const metrics = computeOrderbookMetrics(
+      'tok_test_1',
+      {
+        bids: [
+          { price: '0.40', size: '100' }, // $40
+          { price: '0.38', size: '50' }, // $19 -> total $59
+        ],
+        asks: [
+          { price: '0.45', size: '400' }, // $180
+          { price: '0.47', size: '200' }, // $94 -> total $274
+        ],
+      },
+      200, // previous top5 bid USD was $200 -> dropped to $59 (~70.5% pull)
+      '2026-11-28T12:00:00Z',
+    );
+    assert.equal(metrics.bestBid, 0.4);
+    assert.equal(metrics.bestAsk, 0.45);
+    assert.equal(metrics.spread, 0.05);
+    assert.equal(metrics.top5BidUsd, 59);
+    assert.equal(metrics.top5AskUsd, 274);
+    assert.ok(metrics.obi != null && metrics.obi < -0.5);
+    assert.ok(metrics.liquidityPullPct != null && metrics.liquidityPullPct > 70);
+  });
+
+  it('computes historical backtest summary accurately', () => {
+    const bt = computeHistoricalGateBacktest([
+      { status: 'closed_auto_tp', entry_price: 0.4, entry_mid: 0.4, entry_bid: 0.39, model_fair_cents: 50, exit_price: 0.6 },
+      { status: 'closed_resolved', entry_price: 0.58, entry_mid: 0.58, entry_bid: 0.48, model_fair_cents: 45, exit_price: 0.0 },
+      { status: 'closed_auto_trailing', entry_price: 0.52, entry_mid: 0.52, entry_bid: 0.48, model_fair_cents: 49, last_mid: 0.645, exit_price: 0.4 },
+    ]);
+    assert.equal(bt.sampleSize, 3);
+    assert.equal(bt.passed.count, 1);
+    assert.equal(bt.blocked.count, 2);
+    assert.equal(bt.vacuumExitsCount, 1);
+  });
+});

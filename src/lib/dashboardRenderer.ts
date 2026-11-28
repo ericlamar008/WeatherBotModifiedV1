@@ -1,0 +1,2701 @@
+import {
+  BUCKET_PLAUSIBILITY_MIN,
+  CLOSED_LOCK_STATUSES,
+  EV_GATE_THRESHOLD,
+  RESOLVED_LIKE_STATUSES,
+  calcCentConsistentPct,
+  labelForRange,
+  type CityFormProfile,
+  type DistributionBucket,
+  type MarketRecord,
+} from './calibrationEngine';
+import type { LockRecord, WeatherDataStore } from './dataStore';
+import type { SignalHealthAssessment } from './signalQualityEngine';
+import {
+  LOCATIONS,
+  US_CITIES,
+  buildPolymarketUrl,
+  formatIranDate,
+  formatIranDateTime,
+  getCityName,
+  hoursLeftStr,
+  localDayStatus,
+} from './locations';
+
+const DAILY_PNL_VISIBLE_DAYS = 5;
+const GITHUB_REPO = process.env.GITHUB_REPOSITORY || 'ericlamar008/WeatherBotModifiedV1';
+
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeJsStr(val: unknown): string {
+  return String(val ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e');
+}
+
+function mainSignalMarketId(market: MarketRecord): string | null {
+  if (market.smart_main_market_id) return String(market.smart_main_market_id);
+  const allocation = market.committed_allocation || market.live_allocation || [];
+  for (const a of allocation) {
+    if (a.role === 'main_signal' && a.market_id != null) {
+      return String(a.market_id);
+    }
+  }
+  return null;
+}
+
+function signalBadgeHtml(isMain: boolean, isSmartMain: boolean, evVal: number | null | undefined): string {
+  const ev = evVal ?? 0;
+  const activeMain = Boolean(isSmartMain || isMain);
+  const smartTag = isSmartMain && !isMain ? ' (هوشمند)' : '';
+  if (activeMain && ev >= EV_GATE_THRESHOLD) {
+    return `<span class="signal-badge signal-green">🟢 سیگنال نهایی${smartTag}</span>`;
+  }
+  if (activeMain) {
+    return `<span class="signal-badge signal-blue">🔵 محتمل‌ترین${smartTag}</span>`;
+  }
+  if (ev >= EV_GATE_THRESHOLD) {
+    return '<span class="signal-badge signal-purple">🟣 ارزش بالا</span>';
+  }
+  return '';
+}
+
+function formatPctParen(pctVal: number | null | undefined, pct6hVal: number | null | undefined = null): string {
+  if (pctVal == null && pct6hVal == null) return '';
+  const v10 = Number(pctVal ?? pct6hVal ?? 0);
+  const v6 = pct6hVal != null ? Number(pct6hVal) : null;
+  if (v6 != null) {
+    const c10 = Math.abs(v10) < 0.05 ? 'chg-zero' : v10 > 0 ? 'chg-pos' : 'chg-neg';
+    const c6 = Math.abs(v6) < 0.05 ? 'chg-zero' : v6 > 0 ? 'chg-pos' : 'chg-neg';
+    const s10 = Math.abs(v10) < 0.05 ? '0.0%' : `${v10 > 0 ? '+' : ''}${v10.toFixed(1)}%`;
+    const s6 = Math.abs(v6) < 0.05 ? '0.0%' : `${v6 > 0 ? '+' : ''}${v6.toFixed(1)}%`;
+    return (
+      ` <span class="${c10}" title="تغییر نسبت به اسکن قبلی">(${s10})</span>` +
+      `<div style="font-size:10.5px;color:var(--text-dim);line-height:1.2;margin-top:2px;direction:ltr" ` +
+      `title="تغییر نسبت به اسکن ۶ ساعته اخیر">(6h: <span class="${c6}">${s6}</span>)</div>`
+    );
+  }
+  if (Math.abs(v10) < 0.05) return ' <span class="chg-zero">(0.0%)</span>';
+  const css = v10 > 0 ? 'chg-pos' : 'chg-neg';
+  return ` <span class="${css}">(${v10 > 0 ? '+' : ''}${v10.toFixed(1)}%)</span>`;
+}
+
+function formatEvCell(v: number | null | undefined): string {
+  if (v == null) return '-';
+  const ep = v * 100;
+  const ecss = ep > 0 ? 'win' : ep < 0 ? 'loss' : '';
+  const esign = ep > 0 ? '+' : '';
+  return ecss ? `<span class="${ecss}">${esign}${ep.toFixed(1)}%</span>` : `${ep.toFixed(1)}%`;
+}
+
+function gateBadgeHtml(gd: CityFormProfile['gate_decision']): string {
+  if (gd === 'revert_to_shadow') {
+    return '<span class="gate-badge">🛡️ سوئیچ به مدل Shadow (حذف اورکورکشن)</span>';
+  }
+  if (gd === 'sign_flip_damped') {
+    return '<span class="gate-badge" style="background:var(--amber-bg);color:var(--amber);border-color:#b4530944">🍂 ترمز تغییر فصل فعال</span>';
+  }
+  if (gd === 'smart_submodel_blend') {
+    return '<span class="gate-badge" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ وزن‌دهی هوشمند زیرمدل‌ها</span>';
+  }
+  return '<span class="gate-badge" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span>';
+}
+
+function healthBadgeHtml(health: SignalHealthAssessment | null | undefined): string {
+  if (!health) return '<span style="color:var(--text-dim);font-size:11px">-</span>';
+  const cls =
+    health.tier === 'STABLE'
+      ? 'health-stable'
+      : health.tier === 'DEGRADING'
+        ? 'health-warn'
+        : 'health-fragile';
+  const icon =
+    health.tier === 'STABLE' ? '🟢' : health.tier === 'DEGRADING' ? '🟡' : health.tier === 'NO_TRADE' ? '⛔' : '🔴';
+  const tooltip =
+    health.flags.length > 0
+      ? health.flags.map((f) => `• ${f.message}`).join('\n')
+      : 'سیگنال پایدار است — اسپرد، لبه مدل و حاشیه مرز مناسب هستند.';
+  const shortTag =
+    health.tier === 'NO_TRADE'
+      ? 'ممنوع'
+      : health.tier === 'FRAGILE'
+        ? 'شکننده'
+        : health.tier === 'DEGRADING'
+          ? 'احتیاط'
+          : 'پایدار';
+  return (
+    `<span class="health-badge ${cls}" title="${escapeHtml(tooltip)}">` +
+    `${icon} ${health.score} <small style="font-weight:600">(${shortTag})</small></span>`
+  );
+}
+
+function bucketTableHtml(
+  citySlug: string,
+  cityName: string,
+  date: string,
+  unitSym: string,
+  fullDistribution: DistributionBucket[],
+  lockedKeys: Set<string>,
+  openLocksMap: Map<string, LockRecord>,
+  mainId: string | null,
+  marketType: 'max' | 'min',
+): string {
+  if (!fullDistribution || fullDistribution.length === 0) {
+    return '<div class="empty">داده‌ای موجود نیست.</div>';
+  }
+
+  const rows: string[] = [
+    '<table><thead><tr><th>باکت</th><th>احتمال مدل (هوشمند)</th><th>احتمال بازار (YES)</th>' +
+      '<th>قیمت YES</th><th>باور نهایی</th><th>EV</th><th>سلامت سیگنال</th><th>عملیات</th></tr></thead><tbody>',
+  ];
+  let hasVisible = false;
+
+  for (const b of fullDistribution) {
+    const isElim = Boolean(b.intraday_eliminated);
+    const isPlausible =
+      Math.max(Number(b.smart_model_prob ?? b.model_prob ?? 0), Number(b.yes_price ?? 0)) >= BUCKET_PLAUSIBILITY_MIN;
+    if (isPlausible) hasVisible = true;
+
+    const label = labelForRange(b.range, unitSym);
+    const modelProb = b.smart_model_prob ?? b.model_prob ?? null;
+    const rawModelProb = b.model_prob ?? null;
+    const yesPrice = b.yes_price ?? null;
+
+    let m6hChg = b.model_prob_6h_change ?? b.model_prob_change ?? null;
+    if (m6hChg == null && rawModelProb != null && b.prev_scan6h_model_prob != null) {
+      m6hChg = Number((rawModelProb - b.prev_scan6h_model_prob).toFixed(4));
+    }
+    if (m6hChg == null) m6hChg = 0;
+
+    const m10mChg = b.model_prob_10m_change ?? b.model_prob_change ?? m6hChg;
+    let smartM6hChg = m6hChg;
+    let smartM10mChg = m10mChg;
+    if (isElim && b.prev_scan6h_model_prob != null && b.prev_scan6h_model_prob > 0.0005) {
+      smartM6hChg = -Number(b.prev_scan6h_model_prob.toFixed(4));
+      smartM10mChg = smartM6hChg;
+    }
+
+    let p10mChg = b.yes_price_10m_change ?? null;
+    if (p10mChg == null && yesPrice != null && b.prev_10m_yes_price != null) {
+      p10mChg = Number((yesPrice - b.prev_10m_yes_price).toFixed(4));
+    }
+    if (p10mChg == null) p10mChg = b.yes_price_change ?? 0;
+
+    let p10mPct = b.yes_price_10m_pct_change ?? null;
+    if (p10mPct == null && yesPrice != null) {
+      const prev10mP = b.prev_10m_yes_price ?? yesPrice - p10mChg;
+      if (Math.abs(p10mChg) < 0.0005) p10mPct = 0;
+      else if (prev10mP > 0.001) p10mPct = Number(((p10mChg / prev10mP) * 100).toFixed(1));
+      else p10mPct = Number((p10mChg * 100).toFixed(1));
+    }
+
+    let p6hChg = b.yes_price_6h_change ?? null;
+    if (p6hChg == null && yesPrice != null) {
+      const ref6h = b.scan6h_yes_price ?? b.prev_scan6h_yes_price;
+      if (ref6h != null) p6hChg = Number((yesPrice - ref6h).toFixed(4));
+    }
+    if (p6hChg == null) p6hChg = 0;
+
+    let p6hPct = b.yes_price_6h_pct_change ?? null;
+    if (p6hPct == null && yesPrice != null) {
+      const prev6hP = yesPrice - p6hChg;
+      if (Math.abs(p6hChg) < 0.0005) p6hPct = 0;
+      else if (prev6hP > 0.001) p6hPct = Number(((p6hChg / prev6hP) * 100).toFixed(1));
+      else p6hPct = Number((p6hChg * 100).toFixed(1));
+    }
+
+    let modelStrSmart = modelProb != null ? `${(modelProb * 100).toFixed(1)}%` : '-';
+    if (modelProb != null) {
+      modelStrSmart += formatPctParen(smartM10mChg * 100, smartM6hChg * 100);
+    }
+    let modelStrLeg = rawModelProb != null ? `${(rawModelProb * 100).toFixed(1)}%` : modelStrSmart;
+    if (rawModelProb != null) {
+      modelStrLeg += formatPctParen(m10mChg * 100, m6hChg * 100);
+    }
+    const modelStr = `<span class="smart-val">${modelStrSmart}</span><span class="legacy-val" style="display:none">${modelStrLeg}</span>`;
+
+    let marketStr = yesPrice != null ? `${(yesPrice * 100).toFixed(1)}%` : '-';
+    if (yesPrice != null) {
+      marketStr += formatPctParen(p10mChg * 100, p6hChg * 100);
+    }
+
+    let priceStr = yesPrice != null ? yesPrice.toFixed(3) : '-';
+    if (yesPrice != null) {
+      priceStr += formatPctParen(p10mPct, p6hPct);
+    }
+
+    const beliefVal = b.smart_belief_prob ?? b.belief_prob ?? null;
+    const rawBeliefVal = b.belief_prob ?? null;
+    const beliefStrSmart = beliefVal != null ? `${(beliefVal * 100).toFixed(1)}%` : '-';
+    const beliefStrLeg = rawBeliefVal != null ? `${(rawBeliefVal * 100).toFixed(1)}%` : beliefStrSmart;
+    const beliefStr = `<span class="smart-val">${beliefStrSmart}</span><span class="legacy-val" style="display:none">${beliefStrLeg}</span>`;
+
+    const evVal = b.smart_ev ?? b.ev ?? null;
+    const rawEvVal = b.ev ?? null;
+    const evStr = `<span class="smart-val">${formatEvCell(evVal)}</span><span class="legacy-val" style="display:none">${formatEvCell(rawEvVal ?? evVal)}</span>`;
+
+    const marketId = String(b.market_id ?? '');
+    const yesToken = String(b.yes_token_id ?? '');
+    const noToken = String(b.no_token_id ?? '');
+    const isMain = !isElim && mainId != null && marketId === mainId;
+    const isSmartMain = Boolean(b.is_smart_main);
+    const labelHtml =
+      `<span class="ltr-inline" style="font-weight:600">${escapeHtml(label)}</span> ` +
+      (!isElim ? signalBadgeHtml(isMain, isSmartMain, evVal) : '');
+
+    const lockKey = `${citySlug}|${date}|${marketId}`;
+    const isLocked = lockedKeys.has(lockKey);
+    const statusSpan = marketId ? `<span class="lock-status" id="lockstatus-${escapeHtml(marketId)}"></span>` : '';
+    let actionHtml = '';
+
+    const health = b.signal_health;
+    const healthScore = health ? health.score : 100;
+    const healthTier = health ? health.tier : 'STABLE';
+    const healthSummary = health
+      ? health.flags.map((f) => f.message).join(' | ')
+      : '';
+    const spreadCJs = health?.spreadCents != null ? health.spreadCents.toFixed(1) : 'null';
+    const edgeCJs = health?.modelEdgeCents != null ? health.modelEdgeCents.toFixed(1) : 'null';
+    const bzJs = health?.boundaryZ != null ? health.boundaryZ.toFixed(2) : 'null';
+    const hbJs = health?.hardBlocked ? 'true' : 'false';
+
+    if (yesPrice != null && marketId) {
+      const mpJs = modelProb == null ? 'null' : modelProb.toFixed(4);
+      const bpJs = beliefVal == null ? 'null' : beliefVal.toFixed(4);
+      const evJs = evVal == null ? 'null' : evVal.toFixed(4);
+      const healthCtxFields =
+        `,healthScore:${healthScore},healthTier:'${escapeJsStr(healthTier)}',` +
+        `healthSummary:'${escapeJsStr(healthSummary)}',spreadCents:${spreadCJs},` +
+        `modelEdgeCents:${edgeCJs},boundaryZ:${bzJs},hardBlocked:${hbJs}`;
+
+      if (isLocked) {
+        const lockObj = openLocksMap.get(lockKey);
+        const lSide = lockObj?.side || 'YES';
+        const lEntry = Number(lockObj?.entry_price ?? yesPrice);
+        const lTp = Number(lockObj?.tp_price ?? Math.min(0.99, lEntry * 1.35));
+        const lSl = Number(lockObj?.sl_price ?? Math.max(0.01, lEntry * 0.72));
+        const lUsdc = Number(lockObj?.usdc_amount ?? 15);
+        const lExec = lockObj?.execution_mode || 'SHADOW';
+        const lOtype = lockObj?.entry_order_type || 'IMMEDIATE_MARKETABLE';
+        const lAuto = lockObj?.smart_autopilot !== false ? 'true' : 'false';
+
+        const editCall =
+          `openOrderModal({mode:'edit',city:'${escapeJsStr(citySlug)}',cityName:'${escapeJsStr(cityName)}',` +
+          `date:'${escapeJsStr(date)}',marketId:'${escapeJsStr(marketId)}',tokenId:'${escapeJsStr(yesToken)}',` +
+          `noTokenId:'${escapeJsStr(noToken)}',side:'${escapeJsStr(lSide)}',yesPrice:${yesPrice.toFixed(4)},` +
+          `entryPrice:${lEntry.toFixed(4)},existingTpPrice:${lTp.toFixed(4)},existingSlPrice:${lSl.toFixed(4)},` +
+          `usdcAmount:${lUsdc},executionMode:'${escapeJsStr(lExec)}',entryOrderType:'${escapeJsStr(lOtype)}',` +
+          `smartAutopilot:${lAuto},label:'${escapeJsStr(label)}',marketType:'${marketType}',` +
+          `modelProb:${mpJs},beliefProb:${bpJs},ev:${evJs}${healthCtxFields}})`;
+        const unlockCall = `unlockBucket('${escapeJsStr(citySlug)}','${escapeJsStr(cityName)}','${escapeJsStr(date)}','${escapeJsStr(marketId)}','${escapeJsStr(label)}')`;
+
+        actionHtml =
+          '<span class="locked-badge">🔒 پوزیشن فعال ✔</span>' +
+          '<div style="display:flex;align-items:center;justify-content:center;gap:4px">' +
+          `<button type="button" class="edit-btn" onclick="${editCall}">⚙️ تنظیمات TP/SL</button>` +
+          `<button type="button" class="unlock-btn" onclick="${unlockCall}">حذف قفل / فروش</button>` +
+          '</div>' +
+          statusSpan;
+      } else {
+        const quickLockCall =
+          `quickLockBucket('${escapeJsStr(citySlug)}','${escapeJsStr(cityName)}','${escapeJsStr(date)}',` +
+          `'${escapeJsStr(marketId)}','${escapeJsStr(yesToken)}','YES',${yesPrice.toFixed(4)},` +
+          `'${escapeJsStr(label)}','${marketType}')`;
+        const createCall =
+          `openOrderModal({mode:'create',city:'${escapeJsStr(citySlug)}',cityName:'${escapeJsStr(cityName)}',` +
+          `date:'${escapeJsStr(date)}',marketId:'${escapeJsStr(marketId)}',tokenId:'${escapeJsStr(yesToken)}',` +
+          `noTokenId:'${escapeJsStr(noToken)}',side:'YES',yesPrice:${yesPrice.toFixed(4)},` +
+          `label:'${escapeJsStr(label)}',marketType:'${marketType}',modelProb:${mpJs},beliefProb:${bpJs},ev:${evJs}${healthCtxFields}})`;
+
+        actionHtml =
+          '<div style="display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap">' +
+          `<button type="button" class="quick-lock-btn" title="ثبت مستقیم قفل معمولی" onclick="${quickLockCall}">🔒 قفل معمولی</button>` +
+          `<button type="button" class="lock-btn" title="باز کردن پنل پیشرفته خرید و تنظیم اتوماتیک TP/SL" onclick="${createCall}">⚡ خرید و تنظیم اتوماتیک</button>` +
+          '</div>' +
+          statusSpan;
+      }
+    }
+
+    const rowClasses: string[] = [];
+    if (!isPlausible) rowClasses.push('low-plausibility-row');
+    if (isSmartMain) rowClasses.push('smart-main-row');
+    if (healthScore < 55) rowClasses.push('fragile-bucket-row');
+    const clsAttr = rowClasses.length > 0 ? ` class="${rowClasses.join(' ')}"` : '';
+    const styleAttr = !isPlausible ? ' style="display:none"' : '';
+    rows.push(
+      `<tr${clsAttr} data-health-score="${healthScore}"${styleAttr}><td>${labelHtml}</td><td class="ltr-inline">${modelStr}</td>` +
+        `<td class="ltr-inline">${marketStr}</td><td class="ltr-inline">${priceStr}</td>` +
+        `<td class="ltr-inline" style="font-weight:600">${beliefStr}</td><td class="ltr-inline">${evStr}</td>` +
+        `<td>${healthBadgeHtml(health)}</td><td>${actionHtml}</td></tr>`,
+    );
+  }
+
+  if (!hasVisible) {
+    return '<div class="empty">داده‌ای موجود نیست.</div>';
+  }
+  rows.push('</tbody></table>');
+  return rows.join('');
+}
+
+function submodelBarHtml(m: MarketRecord): string {
+  const modelsRaw = m.model_means_raw || {};
+  const prof = m.city_form || null;
+  const unitSym = m.unit || '';
+  const modelSpread = m.model_spread;
+  const obsTemp = m.observed_intraday_temp;
+  if (Object.keys(modelsRaw).length === 0 && !prof && obsTemp == null) return '';
+
+  const chips: string[] = [];
+  const bestM = prof?.best_submodel || null;
+  const worstM = prof?.worst_submodel || null;
+  const weights = prof?.submodel_weights || {};
+
+  for (const [mname, mval] of Object.entries(modelsRaw)) {
+    if (mval == null) continue;
+    let cls = 'sm-chip';
+    if (bestM === mname) cls += ' sm-best';
+    else if (worstM === mname && bestM !== mname) cls += ' sm-worst';
+    const wPct = mname in weights ? ` (${Math.round(weights[mname] * 100)}%)` : '';
+    chips.push(`<span class="${cls}">${escapeHtml(mname.toUpperCase())}: ${Number(mval).toFixed(1)}${escapeHtml(unitSym)}${wPct}</span>`);
+  }
+  if (modelSpread != null && Number(modelSpread) > 0) {
+    chips.push(
+      `<span class="sm-chip" style="border-color:#9333ea55;color:var(--purple)">پراکندگی مدل‌ها: ±${Number(modelSpread).toFixed(2)}${escapeHtml(unitSym)}</span>`,
+    );
+  }
+  if (obsTemp != null) {
+    chips.push(
+      `<span class="sm-chip" style="background:var(--amber-bg);color:var(--amber);border-color:#b4530955;font-weight:700">🌡️ دمای ثبت‌شده امروز (METAR): ${Number(obsTemp).toFixed(1)}${escapeHtml(unitSym)}</span>`,
+    );
+  }
+  if (m.diurnal_warning) {
+    chips.push(
+      `<span class="sm-chip" style="background:var(--red-bg);color:var(--red);border-color:#dc262655;font-weight:700;direction:rtl">⚠️ ${escapeHtml(m.diurnal_warning)}</span>`,
+    );
+  }
+  const leftHtml = chips.length > 0 ? `<div><b style="color:var(--text)">زیرمدل‌های هواشناسی:</b> ${chips.join('')}</div>` : '';
+  const rightHtml = prof ? `<div>💡 <b style="color:var(--text)">وضعیت گیت:</b> ${escapeHtml(prof.gate_reason)}</div>` : '';
+  return `<div class="submodel-bar">${leftHtml}${rightHtml}</div>`;
+}
+
+function resolutionSourceBarHtml(m: MarketRecord, citySlug: string): string {
+  const loc = LOCATIONS[citySlug];
+  const rawUnit = String(m.unit || loc?.unit || 'C').replace('°', '');
+  const unitSym = `°${rawUnit}`;
+  const dateStr = m.date || '';
+  const info = (m.resolve_source_info || {}) as Record<string, unknown>;
+
+  const sourceCode = String(info.source_code || loc?.resolve_source || 'noaa').toLowerCase();
+  const station = String(info.station || loc?.station || '').trim();
+  const region = loc?.region || 'intl';
+
+  let sourceLabel: string;
+  let providerNote: string;
+  let url: string;
+  if (sourceCode === 'wunderground') {
+    sourceLabel = String(info.source_label || `Wunderground (${station})`);
+    providerNote = String(info.provider_note || (region === 'us' ? 'Weather.com / NWS' : 'Weather.com / ایستگاه فرودگاهی'));
+    url = String(info.url || `https://www.wunderground.com/history/daily/${station}/date/${dateStr}`);
+  } else if (sourceCode === 'hko') {
+    sourceLabel = String(info.source_label || `Hong Kong Observatory (${station})`);
+    providerNote = String(info.provider_note || 'رصدخانه رسمی هنگ‌کنگ (HKO)');
+    url = String(info.url || 'https://www.hko.gov.hk/en/wxinfo/currwx/fnd.htm');
+  } else {
+    sourceLabel = String(info.source_label || `NOAA AviationWeather METAR (${station})`);
+    providerNote = String(info.provider_note || (region === 'us' ? 'NWS / NOAA METAR' : 'گزارش رسمی METAR فرودگاهی'));
+    url = String(info.url || `https://aviationweather.gov/data/metar/?id=${station}`);
+  }
+
+  const modelsRaw = m.model_means_raw || {};
+  const fSmart = m.smart_forecast_mean ?? m.forecast_mean ?? null;
+  let fTemp: number | null = info.forecast_temp != null ? Number(info.forecast_temp) : null;
+  if (fTemp == null) {
+    if (modelsRaw.gfs != null) fTemp = Number(Number(modelsRaw.gfs).toFixed(1));
+    else if (m.forecast_mean_shadow != null) fTemp = Number(Number(m.forecast_mean_shadow).toFixed(1));
+  }
+
+  let chg = Number(info.temp_change || 0);
+  let pct = Number(info.temp_pct_change || 0);
+  if (fTemp != null && Math.abs(chg) < 0.01 && m.forecast_mean != null) {
+    chg = Number((fTemp - Number(m.forecast_mean)).toFixed(1));
+    pct = Number(((chg / Math.max(1, Math.abs(fTemp))) * 100).toFixed(1));
+  }
+
+  const forecastChip =
+    fTemp != null
+      ? (() => {
+          const sign = chg > 0 ? '+' : '';
+          const pctSign = pct > 0 ? '+' : '';
+          const chgCls = chg > 0.04 ? 'chg-pos' : chg < -0.04 ? 'chg-neg' : 'chg-zero';
+          return (
+            `<span class="rs-pill"><span>پیش‌بینی منبع:</span> ` +
+            `<b class="ltr-inline" style="font-size:12px">${fTemp.toFixed(1)}${escapeHtml(unitSym)}</b> ` +
+            `<span class="${chgCls}" title="تغییرات پیش‌بینی منبع رزولوشن">(${sign}${chg.toFixed(1)}${escapeHtml(unitSym)} | ${pctSign}${pct.toFixed(1)}%)</span></span>`
+          );
+        })()
+      : '<span class="rs-pill" style="color:#64748b">پیش‌بینی منبع: —</span>';
+
+  let targetBucket = info.target_bucket ? String(info.target_bucket) : '';
+  if (!targetBucket && fTemp != null) {
+    const roundedT = Math.floor(fTemp + 0.5);
+    for (const b of m.full_distribution || []) {
+      if (b.range && b.range.length >= 2) {
+        const [lo, hi] = b.range;
+        if ((lo <= -998 && roundedT <= hi) || (hi >= 998 && roundedT >= lo) || (lo <= roundedT && roundedT <= hi)) {
+          targetBucket = labelForRange(b.range, unitSym);
+          break;
+        }
+      }
+    }
+    if (!targetBucket) targetBucket = `${roundedT}${unitSym}`;
+  }
+
+  const bucketChip = targetBucket
+    ? `<span class="rs-bucket-pill"><span>باکت هدف عوام:</span> <b class="ltr-inline">${escapeHtml(targetBucket)}</b></span>`
+    : '';
+
+  const gapVal =
+    fTemp != null && fSmart != null
+      ? Number((fTemp - Number(fSmart)).toFixed(1))
+      : info.gap_vs_bot != null
+        ? Number(info.gap_vs_bot)
+        : null;
+
+  const gapChip =
+    gapVal != null
+      ? `<span class="rs-gap-pill"><span>اختلاف با مدل ما:</span> <b class="ltr-inline">(${gapVal > 0 ? '+' : ''}${gapVal.toFixed(1)}${escapeHtml(unitSym)})</b></span>`
+      : '';
+
+  const leftPart =
+    '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px">' +
+    '<b style="color:#0f172a">🎯 منبع رزولوشن پلی‌مارکت (عموم بازار):</b> ' +
+    `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="rs-link" title="${escapeHtml(providerNote)}">🔗 ${escapeHtml(sourceLabel)}</a>` +
+    `${forecastChip}${bucketChip}${gapChip}</div>`;
+
+  const rightPart =
+    '<div class="rs-zero-weight">⚖️ وزن در سیگنال: <b style="color:#0f172a">۰٪</b> (صرفاً جهت رصد اعداد معامله‌گران عوام)</div>';
+
+  return `<div class="resolution-source-bar">${leftPart}${rightPart}</div>`;
+}
+
+function dateBlockHtml(
+  m: MarketRecord,
+  citySlug: string,
+  cityName: string,
+  lockedKeys: Set<string>,
+  openLocksMap: Map<string, LockRecord>,
+  marketType: 'max' | 'min',
+): string {
+  const date = m.date || '';
+  const unitSym = m.unit || '';
+  const mainId = mainSignalMarketId(m);
+  const link = buildPolymarketUrl(citySlug, date, marketType === 'min');
+  const timeNote =
+    m.time_status === 'awaiting_settlement' ? 'awaiting official settlement' : hoursLeftStr(m.hours_left);
+
+  const fLegacy = m.forecast_mean ?? null;
+  const fSmart = m.smart_forecast_mean ?? fLegacy;
+  let meanHtml = '';
+  if (fSmart != null) {
+    const corrHtml =
+      fLegacy != null && Math.abs(fSmart - fLegacy) >= 0.08
+        ? ` <span class="ltr-inline smart-val" style="color:var(--purple);font-weight:600">(اصلاح از ${fLegacy.toFixed(1)}${escapeHtml(unitSym)})</span>`
+        : '';
+    const legValStr = fLegacy != null ? `${fLegacy.toFixed(1)}${escapeHtml(unitSym)}` : `${fSmart.toFixed(1)}${escapeHtml(unitSym)}`;
+    meanHtml =
+      ' <span style="font-size:12px;color:var(--text-dim);background:#fff;border:1px solid var(--border);border-radius:6px;padding:2px 8px;margin-right:6px">' +
+      `<span class="smart-val">پیش‌بینی هوشمند: <b class="ltr-inline" style="color:var(--text)">${fSmart.toFixed(1)}${escapeHtml(unitSym)}</b></span>` +
+      `<span class="legacy-val" style="display:none">پیش‌بینی مدل: <b class="ltr-inline" style="color:var(--text)">${legValStr}</b></span>` +
+      `${corrHtml}</span>`;
+  }
+
+  const timeBadge = timeNote
+    ? `<span class="time-note" style="background:#fff;border:1px solid var(--border);border-radius:6px;padding:2px 8px">⏱ ${escapeHtml(timeNote)}</span>`
+    : '';
+
+  const summary =
+    '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:space-between;width:96%;gap:8px">' +
+    `<div><a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" style="font-weight:700">${escapeHtml(cityName)} ↗</a> — <b class="ltr-inline">${escapeHtml(date)}</b>${meanHtml}</div>` +
+    `${timeBadge}</div>`;
+
+  const smBar = submodelBarHtml(m);
+  const rsBar = resolutionSourceBarHtml(m, citySlug);
+  const table = bucketTableHtml(
+    citySlug,
+    cityName,
+    date,
+    unitSym,
+    m.full_distribution || [],
+    lockedKeys,
+    openLocksMap,
+    mainId,
+    marketType,
+  );
+
+  return `<details class="date-block" open><summary>${summary}</summary>${smBar}${rsBar}<div class="table-scroll">${table}</div></details>`;
+}
+
+function buildGroupSection(
+  markets: MarketRecord[],
+  locks: LockRecord[],
+  profiles: Map<string, CityFormProfile>,
+  marketType: 'max' | 'min',
+): { html: string; count: number } {
+  const lockedKeys = new Set<string>();
+  const openLocksMap = new Map<string, LockRecord>();
+  for (const l of locks) {
+    if (l.status === 'open') {
+      const k = `${l.city}|${l.date}|${String(l.market_id)}`;
+      lockedKeys.add(k);
+      openLocksMap.set(k, l);
+    }
+  }
+
+  const groups = new Map<string, MarketRecord[]>();
+  for (const m of markets) {
+    const slug = m.city || '';
+    const arr = groups.get(slug);
+    if (arr) arr.push(m);
+    else groups.set(slug, [m]);
+  }
+  for (const list of groups.values()) {
+    list.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  }
+
+  const groupHasSignal = (mlist: MarketRecord[]) => mlist.some((m) => mainSignalMarketId(m) != null);
+  const sortedSlugs = [...groups.keys()].sort((a, b) => {
+    const sa = groupHasSignal(groups.get(a)!) ? 0 : 1;
+    const sb = groupHasSignal(groups.get(b)!) ? 0 : 1;
+    if (sa !== sb) return sa - sb;
+    return getCityName(a).localeCompare(getCityName(b));
+  });
+
+  if (sortedSlugs.length === 0) {
+    return { html: '<div class="empty">هیچ بازار بازی برای نمایش وجود ندارد.</div>', count: 0 };
+  }
+
+  const parts: string[] = [];
+  for (const slug of sortedSlugs) {
+    const cityName = getCityName(slug);
+    const mlist = groups.get(slug)!;
+    const hasSignal = groupHasSignal(mlist);
+    const prof = profiles.get(`${slug}|${marketType}`) || profiles.get(`${slug}|max`) || null;
+    const usFlag = US_CITIES.has(slug) ? ' 🇺🇸' : '';
+    const badge = hasSignal ? '<span class="main-badge">🟢 سیگنال فعال</span>' : '';
+    let formBadge = '';
+    let gateBadge = '';
+    let hitPct = 100;
+    if (prof) {
+      hitPct = prof.recent_hit_pct;
+      formBadge = `<span class="form-badge form-${prof.form_status}">${escapeHtml(prof.form_label)}</span>`;
+      if (prof.gate_decision !== 'use_calibrated') {
+        gateBadge = gateBadgeHtml(prof.gate_decision);
+      }
+    }
+
+    const inner = mlist
+      .map((m) => dateBlockHtml(m, slug, cityName, lockedKeys, openLocksMap, marketType))
+      .join('');
+    const countNote =
+      mlist.length > 1
+        ? ` <span style="font-size:11.5px;color:var(--text-dim);background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:2px 8px">${mlist.length} تاریخ</span>`
+        : '';
+
+    const summary =
+      '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:space-between;width:96%;gap:8px">' +
+      `<div><b style="font-size:14.5px">${escapeHtml(cityName)}</b>${usFlag}${countNote} ${badge}</div>` +
+      `<div>${formBadge} ${gateBadge}</div></div>`;
+
+    const isUsAttr = US_CITIES.has(slug) ? '1' : '0';
+    parts.push(
+      `<details class="city-block" data-city-name="${escapeHtml(cityName)}" data-city-slug="${escapeHtml(slug)}" data-hit-pct="${hitPct}" data-is-us="${isUsAttr}">` +
+        `<summary>${summary}</summary>${inner}</details>`,
+    );
+  }
+
+  return { html: parts.join(''), count: sortedSlugs.length };
+}
+
+function lockedSignalsSectionHtml(store: WeatherDataStore, locks: LockRecord[]): string {
+  const openLocks = locks.filter((l) => l.status === 'open');
+  if (openLocks.length === 0) return '';
+
+  const now = new Date();
+  const visibleRows: string[] = [];
+
+  const sorted = openLocks.slice().sort((a, b) => {
+    const c = (a.city || '').localeCompare(b.city || '');
+    return c !== 0 ? c : (a.date || '').localeCompare(b.date || '');
+  });
+
+  for (const l of sorted) {
+    const city = l.city || '';
+    const date = l.date || '';
+    const isMin = l.market_type === 'min';
+    const side = l.side || 'YES';
+    const mkt = store.getMarketByKey(city, date, isMin ? 'min' : 'max');
+    if (mkt?.status && RESOLVED_LIKE_STATUSES.has(mkt.status)) continue;
+
+    const tz = LOCATIONS[city]?.tz || 'UTC';
+    const timing = localDayStatus(date, tz, now);
+    const timeStr =
+      timing.kind === 'local_day_open' ? hoursLeftStr(timing.remainingSeconds / 3600) : 'awaiting official settlement';
+
+    const bucketLabel = store.findBucketLabel(mkt, l.market_id);
+    const bucketObj = mkt?.full_distribution?.find((b) => String(b.market_id) === String(l.market_id)) || null;
+    const name = getCityName(city);
+    const link = buildPolymarketUrl(city, date, isMin);
+    const execMode = l.execution_mode || 'SHADOW';
+    const isPending = l.position_state === 'ENTRY_PENDING';
+    const smartAuto = l.smart_autopilot !== false;
+
+    const execBadgeStyle =
+      execMode === 'LIVE'
+        ? 'background:var(--red-bg);color:var(--red);border:1px solid #dc262644'
+        : execMode === 'SHADOW'
+          ? 'background:var(--blue-bg);color:var(--blue);border:1px solid #2563eb44'
+          : 'background:var(--surface-2);color:var(--text-dim);border:1px solid var(--border)';
+
+    const autoBadge =
+      smartAuto && l.auto_exit_enabled !== false
+        ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:9.5px;font-weight:700;background:var(--green-bg);color:var(--green);border:1px solid #16a34a44">🤖 اتوماتیک</span>'
+        : l.auto_exit_enabled === false
+          ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:9.5px;font-weight:700;background:var(--surface-2);color:var(--text-dim);border:1px solid var(--border)">🔒 قفل معمولی</span>'
+          : '';
+
+    const cityColHtml =
+      `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;display:block">${escapeHtml(name)}</a>` +
+      '<div style="display:flex;align-items:center;justify-content:center;gap:4px;margin-top:2px;flex-wrap:wrap">' +
+      `<span class="ltr-inline" style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700;${execBadgeStyle}">${escapeHtml(execMode)}</span>` +
+      `${autoBadge}</div>`;
+
+    const mtypeLabel = isMin ? '❄️ کمینه' : '🔥 بیشینه';
+    const sideStyle = side === 'NO' ? 'background:#fef2f2;color:#dc2626' : 'background:#eff6ff;color:#2563eb';
+    const stateHtml = isPending
+      ? '<span style="display:block;margin-top:2px;font-size:10px;font-weight:700;color:var(--purple)">⏳ خرید شرطی</span>'
+      : '<span style="display:block;margin-top:2px;font-size:10px;font-weight:700;color:var(--green)">👁️ فعال (WATCHING)</span>';
+
+    const typeColHtml =
+      `<div style="font-size:12px">${mtypeLabel}</div>` +
+      `<span style="display:inline-block;margin-top:2px;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:700;${sideStyle}">${escapeHtml(side)}</span>` +
+      stateHtml;
+
+    const sizeColHtml =
+      l.usdc_amount != null
+        ? `<div><b>$${Number(l.usdc_amount).toFixed(2)}</b><span style="display:block;font-size:10.5px;color:var(--text-dim)">${Number(l.quantity_shares || 0).toFixed(1)} سهم</span></div>`
+        : '<span style="color:var(--text-dim)">1 واحد</span>';
+
+    const entry = l.entry_price;
+    let last = l.last_price ?? null;
+    if (last == null && bucketObj?.yes_price != null) {
+      last = side === 'NO' ? 1 - bucketObj.yes_price : bucketObj.yes_price;
+    }
+
+    const entryCStr = entry != null ? (entry * 100).toFixed(1) : '-';
+    const currCStr = last != null ? (last * 100).toFixed(1) : '-';
+    const rawMp = bucketObj?.smart_model_prob ?? bucketObj?.model_prob ?? null;
+    const fairC =
+      rawMp != null ? Math.round((side === 'NO' ? 1 - rawMp : rawMp) * 100) : (l.model_fair_cents ?? null);
+    const fairNote =
+      fairC != null ? `<span style="display:block;font-size:10.5px;color:var(--blue)">مدل: ${fairC}¢</span>` : '';
+
+    const priceColHtml = isPending
+      ? `<div><span style="font-size:10.5px;color:var(--purple);font-weight:700;display:block">شرط خرید: ≤${entryCStr}¢</span><span style="font-size:12px;color:var(--text-dim)">فعلی: ${currCStr}¢</span>${fairNote}</div>`
+      : `<span style="color:var(--text-dim)">${entryCStr}¢</span><span style="margin:0 4px;color:#9aa0a6">→</span><span style="font-weight:700">${currCStr}¢</span>${fairNote}`;
+
+    let tpslColHtml: string;
+    if (l.auto_exit_enabled === false) {
+      tpslColHtml = '<span style="color:var(--text-dim);font-size:11px">غیرفعال (قفل معمولی)</span>';
+    } else {
+      const tpC = l.tp_price != null ? Math.round(l.tp_price * 100) : Math.round(entry * 135);
+      const slC = l.sl_price != null ? Math.round(l.sl_price * 100) : Math.round(entry * 72);
+      const badges: string[] = [];
+      if (l.tp_enabled !== false) {
+        badges.push(
+          `<span style="background:var(--green-bg);color:var(--green);border:1px solid #16a34a44;padding:2px 8px;border-radius:4px;font-size:10.5px;font-weight:700">🎯 TP: ${tpC}¢</span>`,
+        );
+      }
+      if (l.sl_enabled !== false) {
+        badges.push(
+          `<span style="background:var(--red-bg);color:var(--red);border:1px solid #dc262644;padding:2px 8px;border-radius:4px;font-size:10.5px;font-weight:700">🛑 SL: ${slC}¢</span>`,
+        );
+      }
+      if (l.trailing_stop_enabled) {
+        badges.push(
+          `<span style="font-size:10px;color:var(--purple);font-weight:600">📈 Trailing ${l.trailing_offset_pct || 8}%</span>`,
+        );
+      }
+      tpslColHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:3px">${badges.join('') || '-'}</div>`;
+    }
+
+    let pct = l.last_pct ?? null;
+    if (pct == null && entry > 0 && last != null) {
+      pct = Number((((last - entry) / entry) * 100).toFixed(1));
+    }
+    const pnlColHtml = isPending
+      ? '<span style="font-size:11px;font-weight:600;color:var(--purple)">در انتظار ورود</span>'
+      : pct == null
+        ? '-'
+        : `<span class="${pct >= 0 ? 'win' : 'loss'}" style="font-size:13.5px">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span>`;
+
+    const updatedHtml = l.last_checked_at
+      ? `<div class="relative-time" data-ts="${escapeHtml(l.last_checked_at)}" style="font-size:10px;opacity:0.8"></div>`
+      : '';
+    const timeColHtml = `<div class="ltr-inline" style="font-size:11px;color:var(--text-dim)"><div>${escapeHtml(timeStr || 'active')}</div>${updatedHtml}</div>`;
+
+    const marketId = String(l.market_id);
+    const tokenId = String(l.token_id || '');
+    const yesPVal = Number(bucketObj?.yes_price ?? entry ?? 0.25);
+    const lEntryVal = Number(entry || 0.25);
+    const lTpVal = Number(l.tp_price ?? Math.min(0.99, lEntryVal * 1.35));
+    const lSlVal = Number(l.sl_price ?? Math.max(0.01, lEntryVal * 0.72));
+    const lUsdcVal = Number(l.usdc_amount ?? 15);
+    const lOtype = l.entry_order_type || 'IMMEDIATE_MARKETABLE';
+    const mpJs = rawMp == null ? 'null' : Number(rawMp).toFixed(4);
+
+    const lockHealth = store.evaluateLockHealth(l);
+    const lockHealthScore = lockHealth ? lockHealth.score : 100;
+    const lockHealthTier = lockHealth ? lockHealth.tier : 'STABLE';
+    const lockHealthSummary = lockHealth ? lockHealth.flags.map((f) => f.message).join(' | ') : '';
+    const lockSpreadJs = lockHealth?.spreadCents != null ? lockHealth.spreadCents.toFixed(1) : 'null';
+    const lockEdgeJs = lockHealth?.modelEdgeCents != null ? lockHealth.modelEdgeCents.toFixed(1) : 'null';
+    const lockBzJs = lockHealth?.boundaryZ != null ? lockHealth.boundaryZ.toFixed(2) : 'null';
+    const lockHbJs = lockHealth?.hardBlocked ? 'true' : 'false';
+
+    const editCall =
+      `openOrderModal({mode:'edit',city:'${escapeJsStr(city)}',cityName:'${escapeJsStr(name)}',date:'${escapeJsStr(date)}',` +
+      `marketId:'${escapeJsStr(marketId)}',tokenId:'${escapeJsStr(tokenId)}',side:'${escapeJsStr(side)}',` +
+      `yesPrice:${yesPVal.toFixed(4)},entryPrice:${lEntryVal.toFixed(4)},existingTpPrice:${lTpVal.toFixed(4)},` +
+      `existingSlPrice:${lSlVal.toFixed(4)},usdcAmount:${lUsdcVal},executionMode:'${escapeJsStr(execMode)}',` +
+      `entryOrderType:'${escapeJsStr(lOtype)}',smartAutopilot:${smartAuto ? 'true' : 'false'},` +
+      `label:'${escapeJsStr(bucketLabel)}',marketType:'${isMin ? 'min' : 'max'}',modelProb:${mpJs},beliefProb:${mpJs},ev:null,` +
+      `healthScore:${lockHealthScore},healthTier:'${escapeJsStr(lockHealthTier)}',healthSummary:'${escapeJsStr(lockHealthSummary)}',` +
+      `spreadCents:${lockSpreadJs},modelEdgeCents:${lockEdgeJs},boundaryZ:${lockBzJs},hardBlocked:${lockHbJs}})`;
+
+    const unlockCall = `unlockBucket('${escapeJsStr(city)}','${escapeJsStr(name)}','${escapeJsStr(date)}','${escapeJsStr(marketId)}','${escapeJsStr(bucketLabel)}')`;
+    const exitBtnLabel = isPending ? '✕ لغو خرید شرطی' : '🚨 خروج اضطراری';
+
+    const actionHtml =
+      '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px">' +
+      `<button type="button" class="edit-btn" onclick="${editCall}">⚙️ تنظیمات / تست TP-SL</button>` +
+      `<button type="button" class="unlock-btn" onclick="${unlockCall}">${exitBtnLabel}</button>` +
+      '</div>' +
+      `<span class="lock-status" id="lockstatus-${escapeHtml(marketId)}-active"></span>`;
+
+    visibleRows.push(
+      `<tr><td>${cityColHtml}</td><td>${typeColHtml}</td><td class="ltr-inline">${escapeHtml(date)}</td>` +
+        `<td class="ltr-inline" style="font-weight:700">${escapeHtml(bucketLabel)}</td>` +
+        `<td>${healthBadgeHtml(lockHealth)}</td>` +
+        `<td class="ltr-inline">${sizeColHtml}</td><td class="ltr-inline">${priceColHtml}</td>` +
+        `<td class="ltr-inline">${tpslColHtml}</td><td class="ltr-inline">${pnlColHtml}</td>` +
+        `<td>${timeColHtml}</td><td>${actionHtml}</td></tr>`,
+    );
+  }
+
+  if (visibleRows.length === 0) return '';
+
+  const tableHtml =
+    '<table><thead><tr><th>شهر / حالت</th><th>نوع / سمت</th><th>تاریخ</th><th>باکت دما</th>' +
+    '<th>سلامت سیگنال</th><th>حجم پوزیشن</th><th>ورود ← Bid فعلی</th><th>اهداف خودکار (TP / SL)</th>' +
+    '<th>سود / زیان</th><th>زمان باقی‌مانده</th><th>مدیریت سفارش و خروج</th></tr></thead><tbody>' +
+    visibleRows.join('') +
+    '</tbody></table>';
+
+  return (
+    '<details class="city-block locked-section" open style="margin-bottom:16px">' +
+    '<summary style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">' +
+    `<span><b>🔒 پوزیشن‌ها و سیگنال‌های قفل‌شدهٔ فعال (${visibleRows.length})</b></span>` +
+    '<span style="font-size:11px;font-weight:600;background:#fff;color:var(--green);border:1px solid #16a34a55;padding:2px 10px;border-radius:6px">🤖 موتور پایش خودکار TP / SL + گارد خلاء نقدینگی فعال است</span>' +
+    `</summary><div class="table-scroll">${tableHtml}</div></details>`
+  );
+}
+
+function dailyPnlSectionHtml(store: WeatherDataStore, locks: LockRecord[]): string {
+  const daily = new Map<string, LockRecord[]>();
+  for (const l of locks) {
+    if (!CLOSED_LOCK_STATUSES.has(l.status)) continue;
+    if (!l.closed_at || !l.entry_price || l.exit_price == null) continue;
+    const localDate = formatIranDate(l.closed_at);
+    if (!localDate) continue;
+    const arr = daily.get(localDate);
+    if (arr) arr.push(l);
+    else daily.set(localDate, [l]);
+  }
+  if (daily.size === 0) return '';
+
+  const reasonMap: Record<string, string> = {
+    closed_resolved: 'resolve خودکار',
+    closed_auto_tp: '🎯 سیو سود خودکار (TP)',
+    closed_auto_sl: '🛑 حد ضرر خودکار (SL)',
+    closed_auto_metar: '🌡️ حد ضرر METAR',
+    closed_auto_trailing: '📈 تریلینگ استاپ خودکار',
+    closed_manual: 'حذف دستی',
+  };
+
+  const renderDayBlock = (date: string, dayLocks: LockRecord[], openAttr: string): string => {
+    const pcts: number[] = [];
+    const rows: string[] = [];
+    for (const l of dayLocks) {
+      const { pct } = calcCentConsistentPct(l.entry_price, l.exit_price);
+      if (pct != null) pcts.push(pct);
+      const mkt = store.getMarketByKey(l.city, l.date, l.market_type === 'min' ? 'min' : 'max');
+      const label = store.findBucketLabel(mkt, l.market_id);
+      const name = getCityName(l.city);
+      const reason = reasonMap[l.status] || 'حذف دستی';
+      const entryStr = l.entry_price != null ? l.entry_price.toFixed(3) : '-';
+      const exitStr = l.exit_price != null ? l.exit_price.toFixed(3) : '-';
+      const css = (pct ?? 0) >= 0 ? 'win' : 'loss';
+      const pctStr = pct != null ? `<span class="${css}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span>` : '-';
+      rows.push(
+        `<tr><td>${escapeHtml(name)}</td><td class="ltr-inline">${escapeHtml(l.date)}</td>` +
+          `<td class="ltr-inline">${escapeHtml(label)}</td><td class="ltr-inline">${entryStr}</td>` +
+          `<td class="ltr-inline">${exitStr}</td><td class="ltr-inline">${pctStr}</td><td>${escapeHtml(reason)}</td></tr>`,
+      );
+    }
+    const avgPct = pcts.length > 0 ? pcts.reduce((a, b) => a + b, 0) / pcts.length : 0;
+    const summaryCss = avgPct >= 0 ? 'win' : 'loss';
+    const tableHtml =
+      '<table><thead><tr><th>شهر</th><th>تاریخ هدف</th><th>باکت</th><th>ورود</th>' +
+      `<th>خروج</th><th>درصد</th><th>دلیل</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    return (
+      `<details class="date-block"${openAttr}>` +
+      `<summary><b class="ltr-inline">${escapeHtml(date)}</b> — <span class="${summaryCss} ltr-inline">${avgPct >= 0 ? '+' : ''}${avgPct.toFixed(1)}%</span> ` +
+      `<span style="font-size:12px;color:var(--text-dim);margin-right:6px">(${dayLocks.length} معامله بسته‌شده)</span></summary>` +
+      `<div class="table-scroll">${tableHtml}</div></details>`
+    );
+  };
+
+  const sortedDates = [...daily.keys()].sort((a, b) => b.localeCompare(a));
+  const visibleDates = sortedDates.slice(0, DAILY_PNL_VISIBLE_DAYS);
+  const olderDates = sortedDates.slice(DAILY_PNL_VISIBLE_DAYS);
+
+  const blocks = visibleDates.map((d) => renderDayBlock(d, daily.get(d)!, ' open'));
+  if (olderDates.length > 0) {
+    const olderHtml = olderDates.map((d) => renderDayBlock(d, daily.get(d)!, '')).join('');
+    blocks.push(
+      `<details class="city-block"><summary>نمایش روزهای قدیمی‌تر (${olderDates.length} روز)</summary>${olderHtml}</details>`,
+    );
+  }
+
+  return `<h2 id="daily-section">📅 گزارش روزانه (بر اساس تاریخ بسته‌شدن به وقت ایران)</h2>${blocks.join('')}`;
+}
+
+function historyTableHtml(store: WeatherDataStore): {
+  tableHtml: string;
+  cityOptions: string;
+  dateOptions: string;
+} {
+  const rows = store.getHistoryRows();
+  const cities = [...new Set(rows.map((r) => r.city_name))].sort();
+  const dates = [...new Set(rows.map((r) => r.date))].sort((a, b) => b.localeCompare(a));
+  const cityOptions = cities.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  const dateOptions = dates.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+
+  if (rows.length === 0) {
+    return {
+      tableHtml: '<div class="empty">هنوز هیچ معامله‌ای بسته نشده.</div>',
+      cityOptions,
+      dateOptions,
+    };
+  }
+
+  const bodyRows = rows.map((r) => {
+    const pctHtml =
+      r.outcome_pct == null
+        ? '-'
+        : `<span class="${r.outcome_pct >= 0 ? 'win' : 'loss'}">${r.outcome_pct >= 0 ? '+' : ''}${r.outcome_pct.toFixed(1)}%</span>`;
+    const sell = r.sell_cents != null ? String(r.sell_cents) : '-';
+    return (
+      `<tr data-city="${escapeHtml(r.city_name)}" data-date="${escapeHtml(r.date)}">` +
+      `<td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.city_name)}</td>` +
+      `<td class="ltr-inline">${escapeHtml(r.signal_label)}</td><td class="ltr-inline">${escapeHtml(r.final_temp)}</td>` +
+      `<td>${escapeHtml(r.buy_cents)}</td><td>${escapeHtml(sell)}</td><td>${pctHtml}</td></tr>`
+    );
+  });
+
+  const tableHtml =
+    '<table id="historyTable"><thead><tr><th>تاریخ</th><th>شهر</th><th>دمای سیگنال</th>' +
+    '<th>دمای نهایی</th><th>خرید (سنت)</th><th>فروش (سنت)</th><th>برآیند</th></tr></thead>' +
+    `<tbody>${bodyRows.join('')}</tbody></table>`;
+
+  return { tableHtml, cityOptions, dateOptions };
+}
+
+function buildAccuracyTabHtml(store: WeatherDataStore, profiles: Map<string, CityFormProfile>): string {
+  const profList = [...profiles.values()].sort((a, b) => {
+    if (b.recent_hit_pct !== a.recent_hit_pct) return b.recent_hit_pct - a.recent_hit_pct;
+    return a.recent_mae - b.recent_mae;
+  });
+
+  const maxProfs = profList.filter((p) => p.market_type === 'max');
+  const hotCount = maxProfs.filter((p) => p.recent_hit_pct >= 60).length;
+  const usList = maxProfs.filter((p) => p.is_us);
+  const usAvg = Number(
+    (usList.reduce((s, p) => s + p.recent_hit_pct, 0) / Math.max(1, usList.length)).toFixed(1),
+  );
+  const revertedCount = maxProfs.filter(
+    (p) => p.gate_decision === 'revert_to_shadow' || (p.hit_delta_pct != null && p.hit_delta_pct > 0),
+  ).length;
+  const flipsCount = maxProfs.filter((p) => p.sign_flip_detected).length;
+
+  const rows = profList.map((p, idx) => {
+    const usFlag = p.is_us ? ' 🇺🇸' : '';
+    const isUsAttr = p.is_us ? '1' : '0';
+    const mtypeLabel = p.market_type === 'max' ? '🔥 بیشینه' : '❄️ کمینه';
+    const oldStr = p.old_hit_pct != null ? `${p.old_hit_pct}%` : '-';
+    const deltaHtml =
+      p.hit_delta_pct == null
+        ? '-'
+        : p.hit_delta_pct > 0
+          ? `<span class="win">+${p.hit_delta_pct}% ↑</span>`
+          : p.hit_delta_pct < 0
+            ? `<span class="loss">${p.hit_delta_pct}% ↓</span>`
+            : '0%';
+
+    const calVsRaw =
+      p.calibrated_mae != null && p.raw_shadow_mae != null
+        ? `Cal: ${p.calibrated_mae} / Shd: <b>${p.raw_shadow_mae}</b>`
+        : '-';
+
+    let bestSm = p.best_submodel ? `<span class="win">✔ ${escapeHtml(p.best_submodel.toUpperCase())}</span>` : '-';
+    if (p.worst_submodel && p.worst_submodel !== p.best_submodel) {
+      bestSm += ` <span class="loss">(✖ ${escapeHtml(p.worst_submodel.toUpperCase())})</span>`;
+    }
+
+    const advice =
+      p.form_status === 'hot'
+        ? '🟢 اولویت بالا برای ورود'
+        : p.form_status === 'stable'
+          ? '🔵 مناسب با رعایت EV'
+          : p.form_status === 'cold_drop'
+            ? '🟠 احتیاط (چرخش فصلی)'
+            : '🔴 فقط با حاشیه امنیت بالا';
+
+    const displayStyle = p.market_type === 'max' ? '' : ' style="display:none"';
+    return (
+      `<tr data-city-name="${escapeHtml(p.city_name)}" data-mtype="${p.market_type}" data-is-us="${isUsAttr}"${displayStyle}>` +
+      `<td>${idx + 1}</td><td><b>${escapeHtml(p.city_name)}</b>${usFlag}</td><td>${mtypeLabel}</td>` +
+      `<td><span class="form-badge form-${p.form_status}">${escapeHtml(p.form_label)}</span></td>` +
+      `<td><b>${p.recent_hit_pct}%</b></td><td style="color:var(--blue);font-weight:600">${p.recent_within1_pct}%</td>` +
+      `<td>${oldStr}</td><td class="ltr-inline">${deltaHtml}</td>` +
+      `<td class="ltr-inline">${p.recent_mae}°${p.unit}</td><td class="ltr-inline">${calVsRaw}</td>` +
+      `<td class="ltr-inline">${bestSm}</td><td>${gateBadgeHtml(p.gate_decision)}</td><td>${advice}</td></tr>`
+    );
+  });
+
+  const tableHtml =
+    '<div class="table-scroll"><table id="accuracyLeaderboardTable">' +
+    '<thead><tr><th>#</th><th>شهر</th><th>نوع</th><th>وضعیت فرم</th><th>دقت اخیر (باکت دقیق)</th>' +
+    '<th>دقت با ±1 باکت</th><th>دقت قدیم</th><th>تغییر روند</th><th>خطای اخیر (MAE)</th>' +
+    '<th>کالیبره vs Shadow</th><th>بهترین / بدترین مدل</th><th>تصمیم گیت هوشمند</th><th>پیشنهاد معاملاتی</th></tr></thead>' +
+    `<tbody>${rows.join('')}</tbody></table></div>`;
+
+  const csvRows = store.getAccuracyCsvRows();
+  const totalAccLines = csvRows.length;
+  const recentCsvRows = csvRows.slice(-120).reverse();
+  const rawRowsHtml = recentCsvRows
+    .filter((cols) => cols.length >= 9)
+    .map((cols) => {
+      const cName = cols[0].trim();
+      const dtStr = cols[1].trim();
+      const mtStr = cols[2].trim();
+      const fM = cols[4].trim() || '-';
+      const sigStr = cols[5].trim() || '-';
+      const actStr = cols[6].trim() || '-';
+      const errStr = cols[7].trim() || '-';
+      const biasStr = cols[8].trim() || '-';
+      const outRaw = (cols[9] || '').trim() || '-';
+      const pnlRaw = (cols[10] || '').trim() || '-';
+      const outHtml =
+        outRaw === 'win'
+          ? '<span style="background:var(--green-bg);color:var(--green);padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600">برد</span>'
+          : outRaw === 'loss'
+            ? '<span style="background:var(--red-bg);color:var(--red);padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600">باخت</span>'
+            : escapeHtml(outRaw);
+      return (
+        `<tr data-city-name="${escapeHtml(cName)}">` +
+        `<td style="font-weight:600">${escapeHtml(cName)}</td><td class="ltr-inline">${escapeHtml(dtStr)}</td>` +
+        `<td>${escapeHtml(mtStr)}</td><td class="ltr-inline">${escapeHtml(fM)}</td>` +
+        `<td class="ltr-inline">${escapeHtml(sigStr)}</td><td class="ltr-inline" style="font-weight:600">${escapeHtml(actStr)}</td>` +
+        `<td class="ltr-inline">${escapeHtml(errStr)}</td><td class="ltr-inline">${escapeHtml(biasStr)}</td>` +
+        `<td>${outHtml}</td><td class="ltr-inline">${escapeHtml(pnlRaw)}</td></tr>`
+      );
+    });
+
+  const rawCardHtml =
+    rawRowsHtml.length > 0
+      ? `<div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:16px;margin-top:16px">` +
+        `<h3 style="margin-top:0;font-size:14.5px">ریزِ رکوردهای روزانه دقت مدل در برابر دمای واقعی ایستگاه‌ها (${totalAccLines} رکورد)</h3>` +
+        '<div class="table-scroll"><table id="rawAccuracyTable">' +
+        '<thead><tr><th>شهر</th><th>تاریخ</th><th>نوع بازار</th><th>پیش‌بینی مدل</th><th>سیگما (σ)</th>' +
+        '<th>دمای واقعی</th><th>خطای مطلق</th><th>بایاس</th><th>نتیجه</th><th>سود/زیان (u)</th></tr></thead>' +
+        `<tbody>${rawRowsHtml.join('')}</tbody></table></div></div>`
+      : '';
+
+  return `
+    <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:16px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
+        <h2 style="margin:0;border:none;padding:0">🛡️ جدول رتبه‌بندی فرم اخیر شهرها و گیت کالیبراسیون هوشمند (Champion-Challenger 14d)</h2>
+        <a class="download-btn" style="background:var(--blue);color:#fff;border-color:var(--blue)" href="/data/accuracy_report.csv" download="accuracy_report.csv">⬇ دانلود CSV دقت</a>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-title" style="color:var(--green)">🔥 شهرهای روی فرم (≥۶۰٪ دقت اخیر)</div>
+          <div class="kpi-val">${hotCount} شهر</div>
+          <div class="kpi-sub">شامل شهرهای اصلاح‌شده با گیت کالیبراسیون هوشمند ۱۴ روزه</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title" style="color:var(--blue)">🇺🇸 میانگین دقت شهرهای آمریکا</div>
+          <div class="kpi-val">${usAvg}%</div>
+          <div class="kpi-sub">با احتساب باکت‌های ۲ درجه‌ای فارنهایت و اصلاح کالیبراسیون</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title" style="color:var(--purple)">🔄 شهرهای ارتقایافته پس از اصلاح</div>
+          <div class="kpi-val">${revertedCount} شهر</div>
+          <div class="kpi-sub">حذف اورکورکشن و بازگشت شهرهای آسیب‌دیده به دقت بالا</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-title" style="color:var(--amber)">🛑 پایش چرخش فصلی (۵ روز به ۳۰ روز)</div>
+          <div class="kpi-val">${flipsCount} شهر</div>
+          <div class="kpi-sub">محافظت خودکار در برابر تغییر علامت بایاس فصلی</div>
+        </div>
+      </div>
+      <div class="toolbar" style="margin-bottom:12px">
+        <input type="text" id="accCitySearch" aria-label="جستجوی شهر در جدول دقت" placeholder="جستجوی شهر در جدول دقت..." oninput="filterAccuracyTable()">
+        <button type="button" class="tab-btn active-blue" data-acc-type-btn="max" onclick="setAccuracyFilter('type','max')">🔥 دمای حداکثر (Max)</button>
+        <button type="button" class="tab-btn" data-acc-type-btn="min" onclick="setAccuracyFilter('type','min')">❄️ دمای حداقل (Min)</button>
+        <button type="button" class="tab-btn" data-acc-type-btn="all" onclick="setAccuracyFilter('type','all')">همه بازارها</button>
+        <button type="button" class="tab-btn active-blue" data-acc-region-btn="all" onclick="setAccuracyFilter('region','all')">🌍 همه کشورها</button>
+        <button type="button" class="tab-btn" data-acc-region-btn="us" onclick="setAccuracyFilter('region','us')">🇺🇸 فقط شهرهای آمریکا</button>
+        <button type="button" class="tab-btn" data-acc-region-btn="non_us" onclick="setAccuracyFilter('region','non_us')">🌐 غیرآمریکایی (°C)</button>
+      </div>
+      ${tableHtml}
+    </div>
+    ${rawCardHtml}
+  `;
+}
+
+export function renderSimpleDashboard(store: WeatherDataStore): string {
+  const markets = store.getOpenMaxMarkets();
+  const minMarkets = store.getOpenMinMarkets();
+  const profiles = store.getProfiles();
+  const locks = store.getLocks();
+
+  const openLocksCount = locks.filter((l) => l.status === 'open').length;
+  const lockedSection = lockedSignalsSectionHtml(store, locks);
+  const maxSection = buildGroupSection(markets, locks, profiles, 'max');
+  const minSection = buildGroupSection(minMarkets, locks, profiles, 'min');
+  const history = historyTableHtml(store);
+  const dailyPnl = dailyPnlSectionHtml(store, locks);
+  const accuracyTab = buildAccuracyTabHtml(store, profiles);
+  const lastScan = store.getLastScan();
+  const guardCfg = store.getSignalGuardConfig();
+  const refDate = lastScan.iso ? new Date(lastScan.iso) : new Date();
+  const lastUpdateStr = formatIranDateTime(refDate);
+  const openMarketsCount = markets.length + minMarkets.length;
+
+  return `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>WeatherBet -- داشبورد ساده</title>
+<meta name="description" content="Meteorological ensemble temperature verification, smart 14-day calibration gate dashboard, and Polymarket auto-exit position manager.">
+<meta property="og:title" content="WeatherBet Dashboard">
+<meta property="og:description" content="Meteorological ensemble temperature verification, smart 14-day calibration gate dashboard, and Polymarket auto-exit position manager.">
+<style>
+* { box-sizing: border-box; }
+:root{
+  --bg: #eef1f6;
+  --surface: #ffffff;
+  --surface-2: #f6f8fb;
+  --border: #dde3ec;
+  --text: #1f2430;
+  --text-dim: #6b7684;
+  --accent: #2563eb;
+  --accent-dim: #eaf1ff;
+  --green: #16a34a;
+  --green-bg: #e8f8ee;
+  --red: #dc2626;
+  --red-bg: #fdeceb;
+  --amber: #b45309;
+  --amber-bg: #fef3e0;
+  --blue: #2563eb;
+  --blue-bg: #eaf1ff;
+  --purple: #9333ea;
+  --purple-bg: #f3e8ff;
+}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:"Vazirmatn","IRANSans","Segoe UI",Tahoma,Arial,sans-serif;
+  padding:0;margin:0;font-size:14.5px;line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+.container{max-width:1280px;margin:0 auto;padding:16px 20px}
+.top-header-bar{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+  padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid var(--border);
+}
+.header-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.header-title{font-size:19px;font-weight:700;margin:0;color:var(--text)}
+.meta-pill{
+  font-size:12px;padding:4px 10px;border-radius:6px;font-weight:500;
+  background:var(--surface);color:var(--text-dim);border:1px solid var(--border);
+}
+.gate-pill{
+  font-size:12px;padding:4px 10px;border-radius:6px;font-weight:600;
+  background:var(--green-bg);color:var(--green);border:1px solid #16a34a55;
+}
+.nav-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tab-btn{
+  border:1px solid var(--border);background:var(--surface);color:var(--text);
+  border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;cursor:pointer;
+  font-family:inherit;transition:all .15s ease;
+}
+.tab-btn:hover{background:#f8fafc}
+.tab-btn.active-blue{background:#2563eb;color:#fff;border-color:#2563eb;box-shadow:0 1px 2px rgba(37,99,235,0.2)}
+.refresh-btn{
+  border:1px solid var(--border);background:var(--surface);color:#2563eb;
+  border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;
+}
+.refresh-btn:hover{background:#f8fafc}
+h1{font-size:19px;margin:6px 0 8px;font-weight:700;color:var(--text)}
+h2{font-size:15.5px;margin-top:24px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;scroll-margin-top:24px;font-weight:700}
+.subtitle-bar{font-size:12.5px;color:var(--text-dim);margin-bottom:14px;line-height:1.65}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+.toolbar input[type=text]{
+  flex:1;min-width:180px;background:var(--surface);border:1px solid var(--border);
+  color:var(--text);border-radius:10px;padding:10px 14px;font-size:13.5px;font-family:inherit;
+}
+.jump-btn{
+  display:inline-block;background:var(--accent);color:#fff;border-radius:10px;
+  padding:10px 14px;font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap;
+}
+.jump-btn:hover{background:#1d4ed8;text-decoration:none}
+.smart-toggles{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.toggle-label{
+  display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;
+  padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);cursor:pointer;user-select:none;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+details.city-block{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px rgba(20,30,60,0.04)}
+details.date-block{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:8px 0}
+summary{cursor:pointer;font-size:14px;color:var(--text);list-style:none;padding:6px 4px;font-weight:500}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";display:inline-block;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid var(--text-dim);margin-left:8px;vertical-align:middle;transition:transform .12s ease}
+details[open]>summary::before{transform:rotate(90deg)}
+.main-badge{background:var(--green-bg);color:var(--green);border:1px solid #16a34a55;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;white-space:nowrap;margin-right:5px}
+.form-badge{border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;white-space:nowrap;margin-right:5px;border:1px solid}
+.form-hot{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
+.form-stable{background:var(--blue-bg);color:var(--blue);border-color:#2563eb44}
+.form-cold_drop{background:var(--amber-bg);color:var(--amber);border-color:#b4530955}
+.form-weak{background:var(--red-bg);color:var(--red);border-color:#dc262644}
+.gate-badge{background:var(--purple-bg);color:var(--purple);border:1px solid #9333ea44;border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:600;margin-right:5px}
+.signal-badge{border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;white-space:nowrap;margin-right:6px;border:1px solid;display:inline-block}
+.signal-blue{background:var(--blue-bg);color:var(--blue);border-color:#2563eb55}
+.signal-purple{background:var(--purple-bg);color:var(--purple);border-color:#9333ea55}
+.signal-green{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
+.health-badge{display:inline-flex;align-items:center;gap:3px;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;border:1px solid;cursor:help;white-space:nowrap}
+.health-stable{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
+.health-warn{background:var(--amber-bg);color:var(--amber);border-color:#b4530955}
+.health-fragile{background:var(--red-bg);color:var(--red);border-color:#dc262655}
+.guard-mode-bar{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:5px 10px;font-size:12px}
+.guard-mode-select{border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11.5px;font-weight:700;font-family:inherit;background:var(--surface-2);color:var(--text);cursor:pointer}
+.health-panel{border-radius:12px;padding:10px 12px;margin-top:10px;border:1px solid var(--border);background:#f8fafc;font-size:12px}
+.health-panel.fragile{background:#fef2f2;border-color:#dc262655}
+.health-panel.warn{background:#fffbeb;border-color:#d9770655}
+.health-panel.stable{background:#f0fdf4;border-color:#16a34a55}
+.time-note{color:var(--text-dim);font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block}
+.ltr-inline{direction:ltr;unicode-bidi:embed;display:inline-block}
+td.ltr-inline,th.ltr-inline{display:table-cell}
+.chg-pos{color:var(--green);font-weight:600;font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px}
+.chg-neg{color:var(--red);font-weight:600;font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px}
+.chg-zero{color:var(--text-dim);font-size:11px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px}
+.submodel-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-top:8px;font-size:11.5px;color:var(--text-dim)}
+.sm-chip{padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);direction:ltr;unicode-bidi:embed;display:inline-block;margin-left:4px;font-size:11px}
+.sm-best{background:var(--green-bg);color:var(--green);border-color:#16a34a55;font-weight:600}
+.sm-worst{background:var(--red-bg);color:var(--red);border-color:#dc262644;text-decoration:line-through;opacity:0.75}
+.resolution-source-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin-top:6px;font-size:11.5px;color:#334155}
+.rs-link{padding:2px 8px;border-radius:6px;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;font-weight:600;font-size:11px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-left:4px;text-decoration:none}
+.rs-link:hover{background:#dbeafe;text-decoration:none}
+.rs-pill{padding:2px 9px;border-radius:6px;border:1px solid #cbd5e1;background:#ffffff;color:#0f172a;font-weight:600;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;margin-left:4px}
+.rs-bucket-pill{padding:2px 8px;border-radius:6px;border:1px solid #fde68a;background:#fef3c7;color:#92400e;font-weight:600;font-size:11px;display:inline-flex;align-items:center;gap:4px;margin-left:4px}
+.rs-gap-pill{padding:2px 8px;border-radius:6px;border:1px solid #e2e8f0;background:#f1f5f9;color:#475569;font-size:11px;display:inline-flex;align-items:center;gap:4px;margin-left:4px}
+.rs-zero-weight{font-size:10.5px;color:#64748b;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;padding:2px 8px;font-weight:500}
+.locked-section{border:1px solid #16a34a55;background:var(--green-bg)}
+.table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface)}
+table{width:100%;min-width:580px;border-collapse:collapse;font-size:13px;background:var(--surface);font-variant-numeric:tabular-nums}
+th,td{padding:10px 8px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap;vertical-align:middle}
+th{color:var(--text-dim);font-weight:600;font-size:11.5px;background:var(--surface-2)}
+#accuracyLeaderboardTable{font-size:12px}
+#accuracyLeaderboardTable th,#accuracyLeaderboardTable td{padding:8px 5px}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:rgba(246,248,251,0.65)}
+.smart-main-row td{background:rgba(232,248,238,0.45)}
+.lock-btn,.quick-lock-btn,.unlock-btn,.edit-btn{border:none;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s}
+.lock-btn{background:var(--accent);color:#fff;box-shadow:0 1px 2px rgba(37,99,235,0.2)}
+.lock-btn:hover{background:#1d4ed8}
+.quick-lock-btn{background:var(--green);color:#fff;padding:7px 10px;box-shadow:0 1px 2px rgba(22,163,74,0.2)}
+.quick-lock-btn:hover{background:#15803d}
+.edit-btn{background:var(--accent);color:#fff;padding:5px 10px;font-size:11px;border-radius:8px}
+.edit-btn:hover{background:#1d4ed8}
+.unlock-btn{background:var(--red);color:#fff;padding:5px 10px;font-size:11px;border-radius:8px}
+.unlock-btn:hover{background:#b91c1c}
+.locked-badge{color:var(--green);font-size:11px;font-weight:700;display:block;margin-bottom:4px}
+.lock-status{display:block;font-size:10.5px;margin-top:4px;line-height:1.35;max-width:170px;margin-left:auto;margin-right:auto}
+.empty{color:var(--text-dim);font-style:italic;padding:14px 4px;text-align:center}
+.win{color:var(--green);font-weight:600}
+.loss{color:var(--red);font-weight:600}
+.history-filters{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center;justify-content:space-between}
+.history-filters select{background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:8px 12px;font-size:12.5px;font-family:inherit}
+.download-btn{display:inline-block;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 16px;font-size:12.5px;font-weight:600;text-decoration:none}
+.download-btn:hover{border-color:var(--accent);text-decoration:none}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:14px}
+.kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px}
+.kpi-title{font-size:11.5px;font-weight:700;margin-bottom:4px}
+.kpi-val{font-size:21px;font-weight:800}
+.kpi-sub{font-size:11px;color:var(--text-dim);margin-top:4px}
+
+.modal-backdrop{
+  position:fixed;inset:0;z-index:999;background:rgba(15,23,42,0.62);
+  backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;
+  padding:12px;overflow-y:auto;
+}
+.modal-backdrop.open{display:flex}
+.modal-card{
+  background:#fff;border:1px solid var(--border);border-radius:16px;
+  box-shadow:0 24px 48px rgba(0,0,0,0.28);width:100%;max-width:768px;
+  overflow:hidden;margin:auto;
+}
+.modal-header{
+  background:#0f172a;color:#fff;padding:16px 20px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.modal-close-btn{
+  width:32px;height:32px;border-radius:8px;background:rgba(255,255,255,0.12);
+  color:#fff;border:none;font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;
+}
+.modal-close-btn:hover{background:rgba(255,255,255,0.22)}
+.modal-account-bar{
+  background:#f8fafc;border-bottom:1px solid var(--border);padding:8px 20px;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;
+}
+.modal-body{padding:16px 20px;max-height:82vh;overflow-y:auto}
+.modal-grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.modal-grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.modal-grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.stat-mini{background:#fff;border:1px solid #e5eaf2;border-radius:8px;padding:8px;text-align:center}
+.autopilot-box{
+  border-radius:12px;padding:14px;border:1px solid var(--border);background:var(--surface-2);margin-top:12px;transition:all .15s;
+}
+.autopilot-box.active{background:var(--green-bg);border-color:#16a34a88}
+.mode-btn{
+  padding:8px 10px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer;
+  border:1px solid var(--border);background:#fff;color:#4b5563;font-family:inherit;width:100%;transition:all .15s;
+}
+.mode-btn.active-blue{background:#2563eb;color:#fff;border-color:#2563eb}
+.mode-btn.active-purple{background:#9333ea;color:#fff;border-color:#9333ea}
+.mode-btn.active-green{background:#16a34a;color:#fff;border-color:#16a34a}
+.mode-btn.active-red{background:#dc2626;color:#fff;border-color:#dc2626}
+.mode-btn.active-dark{background:#1f2430;color:#fff;border-color:#1f2430}
+.modal-input{
+  width:100%;background:#fff;border:1px solid var(--border);border-radius:8px;
+  padding:8px 10px;font-size:13.5px;font-weight:700;text-align:center;font-family:inherit;
+}
+.preset-btn{
+  padding:4px 9px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer;
+  border:1px solid var(--border);background:#fff;color:var(--text);font-family:inherit;
+}
+.preset-btn.active{background:#2563eb;color:#fff;border-color:#2563eb}
+.rr-bar{width:100%;height:10px;background:#e5e7eb;border-radius:999px;overflow:hidden;display:flex;margin-top:6px}
+.modal-footer{
+  display:flex;align-items:center;justify-content:flex-end;gap:10px;
+  padding-top:12px;margin-top:14px;border-top:1px solid var(--border);
+}
+.submit-order-btn{
+  border:none;border-radius:12px;padding:10px 20px;font-size:13px;font-weight:700;
+  color:#fff;cursor:pointer;font-family:inherit;background:#16a34a;transition:all .15s;
+}
+.submit-order-btn.purple{background:#9333ea}
+.submit-order-btn:hover{filter:brightness(0.93)}
+@media (max-width: 680px){
+  .container{padding:12px}
+  .modal-grid-4,.modal-grid-3,.modal-grid-2{grid-template-columns:1fr}
+  th,td{padding:8px 5px;font-size:11.8px}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="top-header-bar">
+    <div class="header-left">
+      <h1 id="mainPageTitle" class="header-title">WeatherBet -- داشبورد ساده</h1>
+      <span class="meta-pill">${openMarketsCount} بازار باز • ${openLocksCount} قفل فعال</span>
+      <span class="gate-pill">🛡️ گیت کالیبراسیون هوشمند (Champion-Challenger 14d) فعال</span>
+    </div>
+    <nav class="nav-tabs" aria-label="ناوبری داشبورد">
+      <button type="button" id="tabBtnSimple" class="tab-btn active-blue" onclick="switchTab('simple')">داشبورد ساده (Simple)</button>
+      <button type="button" id="tabBtnAccuracy" class="tab-btn" onclick="switchTab('accuracy')">📊 دقت شهرها و کالیبراسیون هوشمند</button>
+      <a href="/strategy-lab.html" class="tab-btn" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe;text-decoration:none">🔬 آزمایشگاه کمّی و استراتژی شهرها</a>
+      <button type="button" id="refreshBtn" class="refresh-btn" onclick="refreshDashboardNow()">↻ بروزرسانی</button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="view-simple">
+      <div class="subtitle-bar">
+        آخرین به‌روزرسانی: <b style="color:var(--text)">${escapeHtml(lastUpdateStr)}</b> (به وقت ایران)
+        <span class="time-note relative-time" data-ts="${escapeHtml(lastScan.iso || '')}" data-kind="${escapeHtml(lastScan.kindLabel)}">${lastScan.iso ? '' : 'بدون سابقهٔ اسکن'}</span>
+        <br>
+        مجهز به <b>ردیابی تغییرات اسکن‌های ۶ ساعته نسبت به اسکن ۶ ساعتهٔ قبلی</b> + <b>گیت کالیبراسیون هوشمند ۱۴ روزه</b> (حذف اورکورکشن فصل پاییز، وزن‌دهی زیرمدل‌ها و تصحیح باکت‌های ۲ درجه‌ای آمریکا)
+      </div>
+
+      <div class="toolbar">
+        <input type="text" id="citySearch" aria-label="جستجوی شهر" placeholder="جستجوی شهر (مثلاً Atlanta, Chicago, Cape Town, Ankara)..." oninput="filterCities()">
+        <a class="jump-btn" href="#max-section">🔥 حداکثر (${maxSection.count})</a>
+        <a class="jump-btn" href="#min-section">❄️ حداقل (${minSection.count})</a>
+        <a class="jump-btn" href="#daily-section">📅 آمار روزانه</a>
+        <a class="jump-btn" href="#history-section">مشاهدهٔ نتایج ↓</a>
+      </div>
+
+      <div class="smart-toggles">
+        <label class="toggle-label" style="border-color:#16a34a66;font-weight:600">
+          <input type="checkbox" id="useSmartGateToggle" checked onchange="filterCities()">
+          🛡️ اعمال گیت کالیبراسیون هوشمند (پیشنهادی)
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="onlyGoodCitiesToggle" onchange="filterCities()">
+          🔥 فقط شهرهای روی فرم (دقت اخیر بالای ۵۰٪)
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="onlyUsCitiesToggle" onchange="filterCities()">
+          🇺🇸 فقط شهرهای آمریکا
+        </label>
+        <label class="toggle-label" style="color:var(--text-dim)">
+          <input type="checkbox" id="showAllBucketsToggle" onchange="toggleLowPlausibilityBuckets()">
+          نمایش باکت‌های زیر ۵٪
+        </label>
+        <label class="toggle-label" style="border-color:#b4530955">
+          <input type="checkbox" id="hideFragileBucketsToggle" onchange="toggleFragileBuckets()">
+          🛡️ مخفی‌سازی باکت‌های شکننده (سلامت &lt; ۵۵)
+        </label>
+        <div class="guard-mode-bar">
+          <span>⚙️ گارد کیفیت سیگنال:</span>
+          <select id="signalGuardModeSelect" aria-label="حالت گارد کیفیت سیگنال" class="guard-mode-select" onchange="updateSignalGuardMode(this.value)">
+            <option value="ADVISORY"${guardCfg.mode === 'ADVISORY' ? ' selected' : ''}>🟡 حالت هشدار (Advisory - ایمن)</option>
+            <option value="ENFORCE"${guardCfg.mode === 'ENFORCE' ? ' selected' : ''}>🛡️ حالت مسدودسازی (Enforce)</option>
+          </select>
+          <span id="guardModeStatus" style="font-size:11px;color:var(--text-dim)"></span>
+        </div>
+      </div>
+
+      ${lockedSection}
+
+      <h2 id="max-section">🔥 دمای حداکثر (${maxSection.count} شهر)</h2>
+      ${maxSection.html}
+      <h2 id="min-section">❄️ دمای حداقل (${minSection.count} شهر)</h2>
+      ${minSection.html}
+      ${dailyPnl}
+      <h2 id="history-section">تاریخچهٔ معاملات</h2>
+      <div class="history-filters">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select id="historyCityFilter" aria-label="فیلتر شهر تاریخچه" onchange="filterHistory()"><option value="">همهٔ شهرها</option>${history.cityOptions}</select>
+          <select id="historyDateFilter" aria-label="فیلتر تاریخ تاریخچه" onchange="filterHistory()"><option value="">همهٔ تاریخ‌ها</option>${history.dateOptions}</select>
+          <button type="button" id="clearHistoryFilterBtn" onclick="clearHistoryFilters()" style="display:none;background:#f6f8fb;border:1px solid var(--border);border-radius:10px;padding:7px 12px;font-size:12px;color:var(--text-dim);cursor:pointer;font-family:inherit">✕ پاک کردن فیلتر</button>
+        </div>
+        <a class="download-btn" href="/lock_history.csv" download="lock_history.csv">⬇ دانلود CSV کامل</a>
+      </div>
+      <div class="table-scroll">
+        ${history.tableHtml}
+      </div>
+    </div>
+
+    <div id="view-accuracy" style="display:none">
+      ${accuracyTab}
+    </div>
+  </main>
+</div>
+
+<div id="orderConfigModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalHeaderTitle" onclick="closeOrderModal()">
+  <div class="modal-card" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="modalHeaderTitle" style="font-size:16.5px;font-weight:700">⚡ ثبت سفارش هوشمند و تنظیم اتوماتیک سیو سود / حد ضرر</span>
+          <span id="modalTempTypeBadge" class="ltr-inline" style="padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;background:rgba(59,130,246,0.2);color:#93c5fd;border:1px solid rgba(96,165,250,0.3)">🔥 MAX TEMP</span>
+        </div>
+        <div style="font-size:12px;color:#cbd5e1;margin-top:4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <span>شهر: <b id="modalCityName" style="color:#fff">-</b></span>
+          <span>•</span>
+          <span class="ltr-inline">تاریخ: <b id="modalDate" style="color:#fff">-</b></span>
+          <span>•</span>
+          <span>باکت دما: <b id="modalBucketLabel" class="ltr-inline" style="color:#fcd34d">-</b></span>
+        </div>
+      </div>
+      <button type="button" class="modal-close-btn" aria-label="بستن پنل" onclick="closeOrderModal()">✕</button>
+    </div>
+
+    <div class="modal-account-bar">
+      <div>
+        <b style="color:var(--text)">🦊 وضعیت حساب پلی‌مارکت (MetaMask):</b>
+        <span style="color:var(--blue);font-weight:600">آماده اجرا در حالت SHADOW (پایش زندهٔ اوردربوک در سرور محلی)</span>
+      </div>
+      <div class="ltr-inline" style="font-size:11px;color:var(--text-dim)">Chain: Polygon (137) • Auto-Exit Engine Ready</div>
+    </div>
+
+    <div class="modal-body">
+      <div class="modal-grid-4" style="background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px">
+        <div class="stat-mini">
+          <div style="font-size:11px;color:var(--text-dim)">قیمت فعلی بازار (<span id="statSideLabel">YES</span>)</div>
+          <div id="statMarketPrice" class="ltr-inline" style="font-size:14px;font-weight:700;margin-top:2px">-</div>
+        </div>
+        <div class="stat-mini">
+          <div style="font-size:11px;color:var(--text-dim)">ارزش منصفانه مدل هوشمند</div>
+          <div id="statModelFair" class="ltr-inline" style="font-size:14px;font-weight:700;color:var(--blue);margin-top:2px">-</div>
+        </div>
+        <div class="stat-mini">
+          <div style="font-size:11px;color:var(--text-dim)">باور نهایی (Belief)</div>
+          <div id="statBelief" class="ltr-inline" style="font-size:14px;font-weight:700;margin-top:2px">-</div>
+        </div>
+        <div class="stat-mini">
+          <div style="font-size:11px;color:var(--text-dim)">امید ریاضی سود (EV)</div>
+          <div id="statEv" class="ltr-inline" style="font-size:14px;font-weight:700;margin-top:2px">-</div>
+        </div>
+      </div>
+
+      <div id="modalHealthPanel" class="health-panel stable">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <b>🛡️ ارزیابی پایداری سیگنال (Signal Health):</b>
+            <span id="modalHealthBadge" class="health-badge health-stable">-</span>
+          </div>
+          <button type="button" id="btnInspectL2Book" onclick="inspectLiveL2Orderbook()" style="background:#fff;border:1px solid #2563eb66;color:var(--blue);border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap">
+            🔍 بررسی عمق زنده CLOB (L2)
+          </button>
+        </div>
+        <div id="modalHealthMetrics" class="ltr-inline" style="display:block;margin-top:5px;font-size:11px;color:var(--text-dim);text-align:right"></div>
+        <div id="modalHealthReasons" style="margin-top:5px;font-size:11.5px;color:#334155;line-height:1.6"></div>
+        <div id="modalL2MetricsBox" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:11.5px"></div>
+        <label id="modalForceOverrideWrap" style="display:none;align-items:center;gap:6px;margin-top:8px;padding:6px 8px;background:#fff;border:1px solid #dc262644;border-radius:8px;font-size:11.5px;color:#b91c1c;font-weight:600;cursor:pointer">
+          <input type="checkbox" id="modalForceOverride">
+          با آگاهی از هشدارهای بالا، ورود با مسئولیت خودم انجام شود (Override گارد Enforce)
+        </label>
+      </div>
+
+      <div id="autopilotCard" class="autopilot-box active">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none">
+            <input type="checkbox" id="modalSmartAutopilot" checked onchange="onToggleSmartAutopilot(this.checked)" style="width:17px;height:17px;accent-color:#16a34a;cursor:pointer">
+            <div>
+              <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>🤖 تعیین اتوماتیک هوشمند (Smart Auto-Pilot)</span>
+                <span style="font-size:10.5px;background:#16a34a;color:#fff;padding:2px 8px;border-radius:6px">پیشنهادی برای جلوگیری از پیچیدگی</span>
+              </div>
+              <div style="font-size:11.5px;color:#4b5563;margin-top:2px">
+                محاسبهٔ خودکار بهترین نقطهٔ ورود، سیو سود منطبق با ارزش منصفانهٔ مدل کالیبره، حد ضرر پله‌ای و محافظ دمای فرودگاه (METAR)
+              </div>
+            </div>
+          </label>
+          <button type="button" id="btnSwitchManual" onclick="onToggleSmartAutopilot(false)" style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit">
+            ⚙️ تغییر به تنظیم دستی
+          </button>
+        </div>
+
+        <div id="autopilotPreviewGrid" class="modal-grid-4" style="margin-top:12px;padding-top:10px;border-top:1px solid #16a34a33;font-size:12px">
+          <div style="background:rgba(255,255,255,0.92);border-radius:8px;padding:6px 10px;border:1px solid #16a34a33">
+            <span id="apEntryLabel" style="color:var(--text-dim);display:block;font-size:10.5px">قیمت ورود بازار:</span>
+            <b id="apEntryVal" class="ltr-inline" style="font-size:13.5px">-</b>
+          </div>
+          <div style="background:rgba(255,255,255,0.92);border-radius:8px;padding:6px 10px;border:1px solid #16a34a33">
+            <span style="color:var(--text-dim);display:block;font-size:10.5px">🎯 حد سود هوشمند (TP):</span>
+            <b id="apTpVal" class="ltr-inline" style="font-size:13.5px;color:var(--green)">-</b>
+          </div>
+          <div style="background:rgba(255,255,255,0.92);border-radius:8px;padding:6px 10px;border:1px solid #16a34a33">
+            <span style="color:var(--text-dim);display:block;font-size:10.5px">🛑 حد ضرر پله‌ای (SL):</span>
+            <b id="apSlVal" class="ltr-inline" style="font-size:13.5px;color:var(--red)">-</b>
+          </div>
+          <div style="background:rgba(255,255,255,0.92);border-radius:8px;padding:6px 10px;border:1px solid #16a34a33">
+            <span style="color:var(--text-dim);display:block;font-size:10.5px">🛡️ محافظ‌های آب‌وهوا:</span>
+            <b style="font-size:11px;color:var(--blue)">METAR + فروش 99.5¢ فعال</b>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-grid-2" style="margin-top:12px">
+        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:12px">
+          <div style="font-size:12px;font-weight:700;margin-bottom:8px">۱. حالت اجرای ربات (Execution Mode)</div>
+          <div class="modal-grid-3" style="gap:6px">
+            <button type="button" id="execBtnPAPER" class="mode-btn" onclick="setModalExecMode('PAPER')">🧪 PAPER (تست)</button>
+            <button type="button" id="execBtnSHADOW" class="mode-btn active-blue" onclick="setModalExecMode('SHADOW')">🛡️ SHADOW (پیشنهادی)</button>
+            <button type="button" id="execBtnLIVE" class="mode-btn" onclick="setModalExecMode('LIVE')">🔥 LIVE (پول واقعی)</button>
+          </div>
+          <div id="execModeDesc" style="font-size:10.5px;color:var(--text-dim);margin-top:6px">
+            در حالت SHADOW، ربات روی اوردربوک زنده پلی‌مارکت تصمیم می‌گیرد و شبیه‌سازی واقعی انجام می‌دهد (بدون کسر پول).
+          </div>
+        </div>
+
+        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:12px">
+          <div style="font-size:12px;font-weight:700;margin-bottom:8px">۲. نوع ورود به معامله (فوری یا خرید شرطی)</div>
+          <div class="modal-grid-2" style="gap:6px">
+            <button type="button" id="orderTypeImmediate" class="mode-btn active-blue" onclick="setModalOrderType('IMMEDIATE_MARKETABLE')">⚡ خرید فوری در قیمت بازار</button>
+            <button type="button" id="orderTypeConditional" class="mode-btn" onclick="setModalOrderType('CONDITIONAL_LIMIT_GTC')">⏳ خرید شرطی (Limit Buy)</button>
+          </div>
+          <div id="orderTypeDesc" style="font-size:10.5px;color:var(--text-dim);margin-top:6px">
+            همین لحظه در قیمت فعلی بازار خریداری شده و بلافاصله چتر TP/SL فعال می‌شود.
+          </div>
+        </div>
+      </div>
+
+      <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:12px">
+        <div class="modal-grid-3" style="align-items:end">
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">سمت معامله (Side)</label>
+            <div class="modal-grid-2" style="gap:6px">
+              <button type="button" id="sideBtnYES" class="mode-btn active-green" onclick="setModalSide('YES')">خرید YES</button>
+              <button type="button" id="sideBtnNO" class="mode-btn" onclick="setModalSide('NO')">خرید NO</button>
+            </div>
+          </div>
+          <div>
+            <label for="modalEntryCents" id="entryInputLabel" style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">قیمت مبنای ورود (سنت ¢)</label>
+            <div style="display:flex;align-items:center;gap:6px">
+              <input type="number" id="modalEntryCents" class="modal-input ltr-inline" step="0.1" min="0.5" max="99.5" oninput="onManualEntryCentsChange(this.value)">
+              <span style="font-size:12px;font-weight:700;color:var(--text-dim)">¢</span>
+            </div>
+          </div>
+          <div>
+            <label for="modalUsdcAmount" style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">مبلغ سرمایه‌گذاری ($USDC)</label>
+            <div style="display:flex;align-items:center;gap:6px">
+              <input type="number" id="modalUsdcAmount" class="modal-input ltr-inline" step="1" min="1" value="15" oninput="onModalUsdcChange(this.value)">
+              <span style="font-size:12px;font-weight:700;color:var(--text-dim)">$</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span style="font-size:11px;color:var(--text-dim)">انتخاب سریع مبلغ:</span>
+            <button type="button" class="preset-btn" onclick="onModalUsdcChange(5)">$5</button>
+            <button type="button" class="preset-btn" onclick="onModalUsdcChange(10)">$10</button>
+            <button type="button" class="preset-btn active" onclick="onModalUsdcChange(15)">$15</button>
+            <button type="button" class="preset-btn" onclick="onModalUsdcChange(25)">$25</button>
+            <button type="button" class="preset-btn" onclick="onModalUsdcChange(50)">$50</button>
+            <button type="button" class="preset-btn" onclick="onModalUsdcChange(100)">$100</button>
+          </div>
+          <div style="font-size:12px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:4px 12px">
+            تعداد سهام دریافتی: <b id="modalSharesDisplay" class="ltr-inline" style="color:var(--blue)">-</b>
+          </div>
+        </div>
+      </div>
+
+      <div id="manualTpSlSection" style="display:none;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:12px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border);margin-bottom:10px">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer">
+            <input type="checkbox" id="modalAutoExitEnabled" checked onchange="recalcModalPreview()">
+            فعال‌سازی موتور خروج خودکار (Auto-Exit TP / SL)
+          </label>
+          <button type="button" onclick="applyModelFairTp()" style="background:var(--blue-bg);color:var(--blue);border:1px solid #2563eb55;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">
+            🎯 تنظیم TP روی ارزش منصفانه مدل
+          </button>
+        </div>
+
+        <div class="modal-grid-2">
+          <div style="background:#fff;border:1px solid #16a34a55;border-radius:12px;padding:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--green);cursor:pointer">
+                <input type="checkbox" id="modalTpEnabled" checked onchange="recalcModalPreview()">
+                🎯 حد سیو سود (Take-Profit)
+              </label>
+              <span id="modalTpProfitLabel" class="ltr-inline" style="font-size:11px;font-weight:700;color:var(--green)">+$0.00</span>
+            </div>
+            <div class="modal-grid-2" style="gap:8px">
+              <div>
+                <span style="display:block;font-size:10.5px;color:var(--text-dim);margin-bottom:3px">قیمت هدف (سنت ¢)</span>
+                <input type="number" id="modalTpCents" aria-label="قیمت هدف TP" class="modal-input ltr-inline" step="0.5" min="1" max="99.5" oninput="onManualTpCentsChange(this.value)">
+              </div>
+              <div>
+                <span style="display:block;font-size:10.5px;color:var(--text-dim);margin-bottom:3px">درصد سود هدف (%)</span>
+                <input type="number" id="modalTpPct" aria-label="درصد سود هدف" class="modal-input ltr-inline" step="1" min="1" max="900" oninput="onManualTpPctChange(this.value)">
+              </div>
+            </div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">
+              <button type="button" class="preset-btn" style="background:var(--green-bg);color:var(--green);border-color:#16a34a33" onclick="onManualTpPctChange(20)">+20%</button>
+              <button type="button" class="preset-btn" style="background:var(--green-bg);color:var(--green);border-color:#16a34a33" onclick="onManualTpPctChange(35)">+35%</button>
+              <button type="button" class="preset-btn" style="background:var(--green-bg);color:var(--green);border-color:#16a34a33" onclick="onManualTpPctChange(50)">+50%</button>
+              <button type="button" class="preset-btn" style="background:var(--green-bg);color:var(--green);border-color:#16a34a33" onclick="onManualTpPctChange(75)">+75%</button>
+              <button type="button" class="preset-btn" style="background:var(--green-bg);color:var(--green);border-color:#16a34a33" onclick="onManualTpPctChange(100)">+100%</button>
+            </div>
+          </div>
+
+          <div style="background:#fff;border:1px solid #dc262655;border-radius:12px;padding:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--red);cursor:pointer">
+                <input type="checkbox" id="modalSlEnabled" checked onchange="recalcModalPreview()">
+                🛑 حد ضرر خودکار (Stop-Loss)
+              </label>
+              <span id="modalSlLossLabel" class="ltr-inline" style="font-size:11px;font-weight:700;color:var(--red)">-$0.00</span>
+            </div>
+            <div class="modal-grid-2" style="gap:8px">
+              <div>
+                <span style="display:block;font-size:10.5px;color:var(--text-dim);margin-bottom:3px">قیمت استاپ (سنت ¢)</span>
+                <input type="number" id="modalSlCents" aria-label="قیمت استاپ SL" class="modal-input ltr-inline" step="0.5" min="0.5" max="98" oninput="onManualSlCentsChange(this.value)">
+              </div>
+              <div>
+                <span style="display:block;font-size:10.5px;color:var(--text-dim);margin-bottom:3px">درصد افت مجاز (%)</span>
+                <input type="number" id="modalSlPct" aria-label="درصد افت مجاز" class="modal-input ltr-inline" step="1" min="1" max="95" oninput="onManualSlPctChange(this.value)">
+              </div>
+            </div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">
+              <button type="button" class="preset-btn" style="background:var(--red-bg);color:var(--red);border-color:#dc262633" onclick="onManualSlPctChange(15)">-15%</button>
+              <button type="button" class="preset-btn" style="background:var(--red-bg);color:var(--red);border-color:#dc262633" onclick="onManualSlPctChange(25)">-25%</button>
+              <button type="button" class="preset-btn" style="background:var(--red-bg);color:var(--red);border-color:#dc262633" onclick="onManualSlPctChange(30)">-30%</button>
+              <button type="button" class="preset-btn" style="background:var(--red-bg);color:var(--red);border-color:#dc262633" onclick="onManualSlPctChange(40)">-40%</button>
+              <button type="button" class="preset-btn" style="background:var(--red-bg);color:var(--red);border-color:#dc262633" onclick="onManualSlPctChange(50)">-50%</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-grid-2" style="margin-top:10px">
+          <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px;font-size:12px">
+            <div style="font-weight:700;margin-bottom:6px">🌡️ محافظ‌های هوشمند آب‌وهوا و ضد نوسان کاذب</div>
+            <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:pointer">
+              <input type="checkbox" id="modalMetarStop" checked>
+              <span>خروج فوری در صورت عبور دمای واقعی فرودگاه (METAR) از باکت</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:pointer">
+              <input type="checkbox" id="modalAutoSell99" checked>
+              <span>فروش خودکار در 99.5¢ (نقد کردن سود قبل از تسویه UMA)</span>
+            </label>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" id="modalProfitRatchet" checked>
+                <span>🔒 قفل سود پلکانی و ریسک‌فری خودکار (Profit Ratchet)</span>
+              </label>
+              <div style="display:flex;align-items:center;gap:4px">
+                <span style="font-size:10.5px;color:var(--text-dim)">ریسک‌فری در:</span>
+                <input type="number" id="modalBreakEvenPct" aria-label="درصد ریسک‌فری" value="15" min="5" max="80" style="width:46px;border:1px solid var(--border);border-radius:6px;padding:2px;text-align:center;font-weight:700" class="ltr-inline">
+                <span>%</span>
+              </div>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:pointer">
+              <input type="checkbox" id="modalSlConfirmModel" checked>
+              <span>🛡️ محافظ ضد نوسان کاذب استاپ (تأیید با مدل + ۲ تیک متوالی)</span>
+            </label>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" id="modalTrailingEnabled" checked>
+                <span>📈 حد ضرر متحرک (Trailing) پس از +18% سود</span>
+              </label>
+              <div style="display:flex;align-items:center;gap:4px">
+                <input type="number" id="modalTrailingPct" aria-label="درصد حد ضرر متحرک" value="8" min="2" max="50" style="width:52px;border:1px solid var(--border);border-radius:6px;padding:3px;text-align:center;font-weight:700" class="ltr-inline">
+                <span>%</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px;font-size:12px">
+            <div style="font-weight:700;margin-bottom:6px">⚙️ سیاست ارسال سفارش فروش به CLOB</div>
+            <select id="modalExitPolicy" aria-label="سیاست ارسال سفارش فروش" style="width:100%;border:1px solid var(--border);border-radius:8px;padding:6px;font-size:11.5px;font-weight:600;background:var(--surface-2);font-family:inherit;margin-bottom:8px">
+              <option value="MARKETABLE_FAK">MARKETABLE_FAK (پیشنهادی - فروش فوری تا کف مجاز)</option>
+              <option value="MARKETABLE_FOK">MARKETABLE_FOK (یا کل حجم یکجا یا لغو)</option>
+              <option value="STRICT_LIMIT">STRICT_LIMIT (سفارش لیمیت GTC در اوردربوک)</option>
+            </select>
+            <div class="modal-grid-2" style="gap:8px">
+              <div>
+                <span style="display:block;font-size:10.5px;color:var(--text-dim)">حداکثر اسلیپیج (%)</span>
+                <input type="number" id="modalSlippagePct" aria-label="حداکثر اسلیپیج" value="2.0" step="0.5" min="0.5" max="15" class="modal-input ltr-inline" style="padding:4px">
+              </div>
+              <div>
+                <span style="display:block;font-size:10.5px;color:var(--text-dim)">گام قیمت (Tick Size)</span>
+                <select id="modalTickSize" aria-label="گام قیمت" class="modal-input ltr-inline" style="padding:4px">
+                  <option value="0.01">0.01 (1¢)</option>
+                  <option value="0.001">0.001 (0.1¢)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:12px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;font-size:12px;gap:6px">
+          <span id="rrSlText" class="ltr-inline" style="font-weight:700;color:var(--red)">🛑 SL: -</span>
+          <span id="rrEntryText" class="ltr-inline" style="font-weight:700;color:var(--text)">⚡ Entry: -</span>
+          <span id="rrTpText" class="ltr-inline" style="font-weight:700;color:var(--green)">🎯 TP: -</span>
+        </div>
+        <div class="rr-bar">
+          <div style="background:#dc2626;width:32%"></div>
+          <div style="background:#2563eb;width:8%"></div>
+          <div style="background:#16a34a;width:60%"></div>
+        </div>
+        <div id="rrRatioText" style="font-size:11px;color:var(--text-dim);text-align:center;margin-top:5px"></div>
+      </div>
+
+      <div id="modalTickSimulatorSection" style="display:none;background:#fffbeb;border:1px solid rgba(245,158,11,0.45);border-radius:12px;padding:12px 14px;margin-top:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:6px">
+          <div style="font-size:12px;font-weight:700;color:#b45309">
+            🧪 شبیه‌ساز زندهٔ تیک بازار و دمای فرودگاه (تست عملکرد موتور قبل از پول واقعی)
+          </div>
+          <span id="simStateBadge" class="ltr-inline" style="font-size:11px;background:#fff;border:1px solid rgba(245,158,11,0.35);color:#b45309;padding:2px 8px;border-radius:6px;font-weight:600">
+            State: WATCHING
+          </span>
+        </div>
+        <p id="simHelpText" style="font-size:11.5px;color:#78350f;margin:0 0 8px 0">
+          یک قیمت Best Bid فرضی وارد کنید تا عملکرد موتور Auto-Exit (سیو سود، قفل سود پلکانی، محافظ ضد نوسان کاذب استاپ یا METAR) را در لحظه تست کنید:
+        </p>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+          <div style="display:flex;align-items:center;gap:4px;background:#fff;border:1px solid rgba(245,158,11,0.45);border-radius:8px;padding:5px 10px">
+            <label for="simBidCents" id="simPriceLabel" style="font-size:12px;color:#78350f">Best Bid ¢:</label>
+            <input type="number" id="simBidCents" step="0.5" min="0.5" max="99.9" value="35.0" class="ltr-inline" style="width:66px;font-weight:700;font-size:13.5px;text-align:center;border:none;outline:none">
+            <span style="font-size:12px;font-weight:700;color:#78350f">¢</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:4px;background:#fff;border:1px solid rgba(245,158,11,0.45);border-radius:8px;padding:5px 10px" title="برای تست گارد خلاء نقدینگی (Mid - Bid >= 8¢)، Ask بالاتر از Bid وارد کنید">
+            <label for="simAskCents" style="font-size:12px;color:#78350f">Best Ask ¢ (اختیاری):</label>
+            <input type="number" id="simAskCents" step="0.5" min="0.5" max="99.9" placeholder="اختیاری" class="ltr-inline" style="width:68px;font-weight:700;font-size:13px;text-align:center;border:none;outline:none">
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;background:#fff;border:1px solid rgba(245,158,11,0.45);border-radius:8px;padding:6px 10px;font-size:12px;color:#78350f;cursor:pointer">
+            <input type="checkbox" id="simMetarElim">
+            🌡️ شبیه‌سازی عبور دمای METAR از سقف باکت
+          </label>
+          <button type="button" id="simRunBtn" onclick="runModalSimulateTick()" style="background:#d97706;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">
+            ⚡ ارسال تیک به موتور ربات
+          </button>
+        </div>
+        <div id="simResultBox" style="display:none;margin-top:8px;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:600"></div>
+      </div>
+
+      <div id="modalFeedbackBox" style="display:none;margin-top:10px;padding:10px 12px;border-radius:10px;font-size:12px;font-weight:600"></div>
+
+      <div class="modal-footer">
+        <button type="button" onclick="closeOrderModal()" style="background:#fff;color:#4b5563;border:1px solid var(--border);border-radius:10px;padding:9px 16px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">انصراف</button>
+        <button type="button" id="modalSubmitBtn" class="submit-order-btn" onclick="submitOrderModal()">⚡ ثبت سفارش خرید فوری + فعال‌سازی TP/SL</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function switchTab(mode) {
+  var vs = document.getElementById('view-simple');
+  var va = document.getElementById('view-accuracy');
+  var bs = document.getElementById('tabBtnSimple');
+  var ba = document.getElementById('tabBtnAccuracy');
+  var title = document.getElementById('mainPageTitle');
+  vs.style.display = (mode === 'simple') ? '' : 'none';
+  va.style.display = (mode === 'accuracy') ? '' : 'none';
+  bs.className = (mode === 'simple') ? 'tab-btn active-blue' : 'tab-btn';
+  ba.className = (mode === 'accuracy') ? 'tab-btn active-blue' : 'tab-btn';
+  if (title) {
+    title.textContent = (mode === 'accuracy')
+      ? 'WeatherBet -- کالیبراسیون هوشمند و رتبه‌بندی دقت شهرها'
+      : 'WeatherBet -- داشبورد ساده';
+  }
+}
+function refreshDashboardNow() {
+  var btn = document.getElementById('refreshBtn');
+  if (btn) { btn.textContent = '⏳ در حال بروزرسانی...'; btn.disabled = true; }
+  fetch('/api/refresh-prices', { method: 'POST' })
+    .catch(function(){})
+    .finally(function(){
+      window.location.reload();
+    });
+}
+function filterCities() {
+  var q = (document.getElementById('citySearch').value || '').trim().toLowerCase();
+  var onlyGood = document.getElementById('onlyGoodCitiesToggle') && document.getElementById('onlyGoodCitiesToggle').checked;
+  var onlyUs = document.getElementById('onlyUsCitiesToggle') && document.getElementById('onlyUsCitiesToggle').checked;
+  var useSmart = !document.getElementById('useSmartGateToggle') || document.getElementById('useSmartGateToggle').checked;
+  document.querySelectorAll('.city-block[data-city-name]').forEach(function(block) {
+    var name = (block.getAttribute('data-city-name') || '').toLowerCase();
+    var slug = (block.getAttribute('data-city-slug') || '').toLowerCase();
+    var hitPct = parseFloat(block.getAttribute('data-hit-pct') || '100');
+    var isUs = block.getAttribute('data-is-us') === '1';
+    var okName = !q || name.indexOf(q) !== -1 || slug.indexOf(q) !== -1;
+    var okGood = !onlyGood || hitPct >= 50;
+    var okUs = !onlyUs || isUs;
+    block.style.display = (okName && okGood && okUs) ? '' : 'none';
+  });
+  document.querySelectorAll('.smart-val').forEach(function(el) {
+    el.style.display = useSmart ? '' : 'none';
+  });
+  document.querySelectorAll('.legacy-val').forEach(function(el) {
+    el.style.display = useSmart ? 'none' : '';
+  });
+}
+function toggleLowPlausibilityBuckets() {
+  var showAll = document.getElementById('showAllBucketsToggle') && document.getElementById('showAllBucketsToggle').checked;
+  var hideFragile = document.getElementById('hideFragileBucketsToggle') && document.getElementById('hideFragileBucketsToggle').checked;
+  document.querySelectorAll('tr[data-health-score]').forEach(function(row) {
+    var isLow = row.classList.contains('low-plausibility-row');
+    var isFragile = row.classList.contains('fragile-bucket-row');
+    var visible = (!isLow || showAll) && (!hideFragile || !isFragile);
+    row.style.display = visible ? '' : 'none';
+  });
+}
+function toggleFragileBuckets() {
+  toggleLowPlausibilityBuckets();
+}
+var currentSignalGuardMode = '${guardCfg.mode}';
+function updateSignalGuardMode(newMode) {
+  var st = document.getElementById('guardModeStatus');
+  if (st) st.textContent = '⏳ ذخیره...';
+  fetch('/api/signal-guard/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: newMode })
+  }).then(function(r) { return r.json(); }).then(function(res) {
+    if (res && res.ok) {
+      currentSignalGuardMode = res.config.mode;
+      if (st) {
+        st.textContent = currentSignalGuardMode === 'ENFORCE' ? '✔ مسدودسازی فعال شد' : '✔ حالت هشدار ایمن';
+        st.style.color = currentSignalGuardMode === 'ENFORCE' ? 'var(--green)' : 'var(--amber)';
+      }
+    }
+  }).catch(function() {
+    if (st) st.textContent = '❌ خطا';
+  });
+}
+var currentAccType = 'max';
+var currentAccRegion = 'all';
+function setAccuracyFilter(kind, val) {
+  if (kind === 'type') currentAccType = val;
+  if (kind === 'region') currentAccRegion = val;
+  document.querySelectorAll('[data-acc-type-btn]').forEach(function(b) {
+    b.className = (b.getAttribute('data-acc-type-btn') === currentAccType) ? 'tab-btn active-blue' : 'tab-btn';
+  });
+  document.querySelectorAll('[data-acc-region-btn]').forEach(function(b) {
+    b.className = (b.getAttribute('data-acc-region-btn') === currentAccRegion) ? 'tab-btn active-blue' : 'tab-btn';
+  });
+  filterAccuracyTable();
+}
+function filterAccuracyTable() {
+  var qEl = document.getElementById('accCitySearch');
+  var q = qEl ? (qEl.value || '').trim().toLowerCase() : '';
+  var visibleRank = 0;
+  document.querySelectorAll('#accuracyLeaderboardTable tbody tr').forEach(function(row) {
+    var cname = (row.getAttribute('data-city-name') || '').toLowerCase();
+    var mtype = row.getAttribute('data-mtype') || 'max';
+    var isUs = row.getAttribute('data-is-us') === '1';
+    var okQ = !q || cname.indexOf(q) !== -1;
+    var okType = (currentAccType === 'all') || (mtype === currentAccType);
+    var okReg = (currentAccRegion === 'all') || (currentAccRegion === 'us' && isUs) || (currentAccRegion === 'non_us' && !isUs);
+    var visible = okQ && okType && okReg;
+    row.style.display = visible ? '' : 'none';
+    if (visible && row.cells && row.cells.length > 0) {
+      visibleRank++;
+      row.cells[0].textContent = String(visibleRank);
+    }
+  });
+  document.querySelectorAll('#rawAccuracyTable tbody tr').forEach(function(row) {
+    var cname = (row.getAttribute('data-city-name') || '').toLowerCase();
+    row.style.display = (!q || cname.indexOf(q) !== -1) ? '' : 'none';
+  });
+}
+function filterHistory() {
+  var city = document.getElementById('historyCityFilter').value;
+  var date = document.getElementById('historyDateFilter').value;
+  var clearBtn = document.getElementById('clearHistoryFilterBtn');
+  if (clearBtn) clearBtn.style.display = (city || date) ? '' : 'none';
+  document.querySelectorAll('#historyTable tbody tr').forEach(function(row) {
+    var okCity = !city || row.getAttribute('data-city') === city;
+    var okDate = !date || row.getAttribute('data-date') === date;
+    row.style.display = (okCity && okDate) ? '' : 'none';
+  });
+}
+function clearHistoryFilters() {
+  document.getElementById('historyCityFilter').value = '';
+  document.getElementById('historyDateFilter').value = '';
+  filterHistory();
+}
+function setLockStatus(marketId, text, color) {
+  var el = document.getElementById("lockstatus-" + marketId);
+  if (el) { el.textContent = text; el.style.color = color || "#9aa0a6"; }
+  var elActive = document.getElementById("lockstatus-" + marketId + "-active");
+  if (elActive) { elActive.textContent = text; elActive.style.color = color || "#9aa0a6"; }
+}
+var modalCtx = null;
+var modalState = {
+  mode: 'create',
+  side: 'YES',
+  executionMode: 'SHADOW',
+  entryOrderType: 'IMMEDIATE_MARKETABLE',
+  smartAutopilot: true,
+  entryPrice: 0.25,
+  usdcAmount: 15,
+  quantityShares: 60,
+  tpCents: 35,
+  tpPct: 40,
+  slCents: 18,
+  slPct: 28
+};
+function computeSmartAutoPilotJS(marketPrice, modelProb, beliefProb, ev, entryOrderType, tickSize) {
+  var tick = (tickSize && tickSize > 0) ? tickSize : 0.01;
+  function roundDownTick(val) {
+    var steps = Math.floor((val + 1e-9) / tick);
+    var res = Number((steps * tick).toFixed(4));
+    return Math.max(tick, Math.min(1 - tick, res));
+  }
+  var ask = roundDownTick(Math.max(0.01, Math.min(0.99, marketPrice || 0.25)));
+  var mProb = (modelProb != null && modelProb > 0) ? modelProb : ask;
+  var bProb = (beliefProb != null && beliefProb > 0) ? beliefProb : mProb;
+  var evVal = ev != null ? ev : 0;
+
+  var entryPrice = ask;
+  if (entryOrderType === 'CONDITIONAL_LIMIT_GTC') {
+    var cand1 = ask - 0.02;
+    var cand2 = mProb * 0.82;
+    var rawLimit = mProb > 0.03 ? Math.min(cand1, cand2) : cand1;
+    entryPrice = roundDownTick(Math.max(tick, rawLimit));
+    if (entryPrice >= ask && ask > tick) {
+      entryPrice = roundDownTick(ask - tick);
+    }
+  }
+
+  var minTp = Math.min(0.99, entryPrice + Math.max(0.03, tick * 3));
+  var rawTp = entryPrice * 1.3;
+  if (evVal >= 0.15 && mProb >= minTp) {
+    rawTp = Math.max(mProb, bProb, entryPrice * 1.25);
+  } else if (mProb > entryPrice + 0.04) {
+    rawTp = Math.max(mProb, entryPrice * 1.25);
+  }
+  var tpPrice = roundDownTick(Math.min(0.99, Math.max(minTp, rawTp)));
+  if (tpPrice <= entryPrice) {
+    tpPrice = Math.min(0.999, Number((entryPrice + tick).toFixed(4)));
+  }
+
+  var maxSl = Math.max(tick, entryPrice - tick);
+  var rawSl = entryPrice * 0.72;
+  if (entryPrice < 0.15) rawSl = entryPrice * 0.58;
+  else if (entryPrice < 0.35) rawSl = entryPrice * 0.70;
+  else rawSl = entryPrice * 0.78;
+  var slPrice = roundDownTick(Math.min(maxSl, Math.max(tick, rawSl)));
+  if (slPrice >= entryPrice && entryPrice > 0.001) {
+    slPrice = Math.max(0.001, Number((entryPrice - 0.001).toFixed(4)));
+  }
+
+  var tpPct = entryPrice > 0 ? Number((((tpPrice - entryPrice) / entryPrice) * 100).toFixed(1)) : 30.0;
+  var slPct = entryPrice > 0 ? Number((((entryPrice - slPrice) / entryPrice) * 100).toFixed(1)) : 28.0;
+  return { entryPrice: entryPrice, tpPrice: tpPrice, tpPct: tpPct, slPrice: slPrice, slPct: slPct };
+}
+function openOrderModal(ctx) {
+  modalCtx = ctx;
+  modalState.mode = ctx.mode || 'create';
+  modalState.side = ctx.side || 'YES';
+  modalState.executionMode = ctx.executionMode || 'SHADOW';
+  modalState.entryOrderType = ctx.entryOrderType || 'IMMEDIATE_MARKETABLE';
+  modalState.smartAutopilot = (ctx.smartAutopilot !== undefined) ? Boolean(ctx.smartAutopilot) : true;
+  modalState.usdcAmount = ctx.usdcAmount || 15;
+
+  document.getElementById('modalCityName').textContent = ctx.cityName || ctx.city;
+  document.getElementById('modalDate').textContent = ctx.date;
+  document.getElementById('modalBucketLabel').textContent = ctx.label;
+  document.getElementById('modalTempTypeBadge').textContent = (ctx.marketType === 'min') ? '❄️ MIN TEMP' : '🔥 MAX TEMP';
+  document.getElementById('modalHeaderTitle').textContent = (modalState.mode === 'edit')
+    ? '⚙️ تنظیمات پوزیشن فعال و مدیریت خودکار TP / SL'
+    : '⚡ ثبت سفارش هوشمند و تنظیم اتوماتیک سیو سود / حد ضرر';
+
+  var yesCents = Math.round((ctx.yesPrice || 0.25) * 100);
+  var noCents = Math.round((1 - (ctx.yesPrice || 0.25)) * 100);
+  document.getElementById('sideBtnYES').textContent = 'خرید YES (' + yesCents + '¢)';
+  document.getElementById('sideBtnNO').textContent = 'خرید NO (' + noCents + '¢)';
+  document.getElementById('modalUsdcAmount').value = modalState.usdcAmount;
+
+  var fb = document.getElementById('modalFeedbackBox');
+  if (fb) fb.style.display = 'none';
+  var simSec = document.getElementById('modalTickSimulatorSection');
+  var simRes = document.getElementById('simResultBox');
+  if (simRes) simRes.style.display = 'none';
+
+  if (modalState.mode === 'edit') {
+    if (simSec) simSec.style.display = 'block';
+    if (ctx.existingTpPrice && ctx.existingSlPrice) {
+      modalState.entryPrice = ctx.entryPrice || ctx.yesPrice || 0.25;
+      modalState.tpCents = Number((ctx.existingTpPrice * 100).toFixed(1));
+      modalState.slCents = Number((ctx.existingSlPrice * 100).toFixed(1));
+      var ec = modalState.entryPrice * 100;
+      modalState.tpPct = ec > 0 ? Number((((modalState.tpCents - ec) / ec) * 100).toFixed(1)) : 35;
+      modalState.slPct = ec > 0 ? Number((((ec - modalState.slCents) / ec) * 100).toFixed(1)) : 28;
+      document.getElementById('modalEntryCents').value = Number(ec.toFixed(1));
+      document.getElementById('modalTpCents').value = modalState.tpCents;
+      document.getElementById('modalTpPct').value = modalState.tpPct;
+      document.getElementById('modalSlCents').value = modalState.slCents;
+      document.getElementById('modalSlPct').value = modalState.slPct;
+      var simInput = document.getElementById('simBidCents');
+      if (simInput) simInput.value = modalState.tpCents;
+    }
+  } else {
+    if (simSec) simSec.style.display = 'none';
+  }
+
+  setModalExecMode(modalState.executionMode);
+  setModalOrderType(modalState.entryOrderType);
+  setModalSide(modalState.side);
+  onToggleSmartAutopilot(modalState.smartAutopilot);
+  renderModalHealthPanel(ctx);
+  document.getElementById('orderConfigModal').className = 'modal-backdrop open';
+}
+function renderModalHealthPanel(ctx) {
+  var panel = document.getElementById('modalHealthPanel');
+  var badge = document.getElementById('modalHealthBadge');
+  var metrics = document.getElementById('modalHealthMetrics');
+  var reasons = document.getElementById('modalHealthReasons');
+  var l2Box = document.getElementById('modalL2MetricsBox');
+  var ovWrap = document.getElementById('modalForceOverrideWrap');
+  var ovChk = document.getElementById('modalForceOverride');
+  if (!panel || !badge) return;
+  if (l2Box) { l2Box.style.display = 'none'; l2Box.innerHTML = ''; }
+  if (ovChk) ovChk.checked = false;
+
+  var score = (ctx.healthScore != null) ? ctx.healthScore : 100;
+  var tier = ctx.healthTier || 'STABLE';
+  panel.className = 'health-panel ' + (tier === 'STABLE' ? 'stable' : (tier === 'DEGRADING' ? 'warn' : 'fragile'));
+  badge.className = 'health-badge ' + (tier === 'STABLE' ? 'health-stable' : (tier === 'DEGRADING' ? 'health-warn' : 'health-fragile'));
+  badge.textContent = (tier === 'STABLE' ? '🟢 ' : tier === 'DEGRADING' ? '🟡 ' : tier === 'NO_TRADE' ? '⛔ ' : '🔴 ') + score + '/100';
+
+  var mParts = [];
+  if (ctx.spreadCents != null) mParts.push('Spread: ' + ctx.spreadCents + '¢');
+  if (ctx.modelEdgeCents != null) mParts.push('Model Edge: ' + (ctx.modelEdgeCents >= 0 ? '+' : '') + ctx.modelEdgeCents + '¢');
+  if (ctx.boundaryZ != null) mParts.push('Boundary: ' + ctx.boundaryZ + 'σ');
+  if (metrics) metrics.textContent = mParts.join('  •  ');
+
+  if (reasons) {
+    reasons.textContent = ctx.healthSummary
+      ? '⚠️ ' + ctx.healthSummary
+      : '✅ اسپرد، لبه مدل و حاشیه مرز باکت در محدودهٔ پایدار قرار دارند.';
+  }
+  if (ovWrap) {
+    ovWrap.style.display = (currentSignalGuardMode === 'ENFORCE' && ctx.hardBlocked && modalState.mode === 'create') ? 'flex' : 'none';
+  }
+}
+function inspectLiveL2Orderbook() {
+  if (!modalCtx) return;
+  var tokenId = (modalState.side === 'NO' && modalCtx.noTokenId) ? modalCtx.noTokenId : modalCtx.tokenId;
+  var l2Box = document.getElementById('modalL2MetricsBox');
+  var btn = document.getElementById('btnInspectL2Book');
+  if (!l2Box) return;
+  l2Box.style.display = 'block';
+  if (!tokenId) {
+    l2Box.textContent = '⚠️ شناسه توکن CLOB برای این باکت ثبت نشده است.';
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ دریافت عمق L2...'; }
+  fetch('/api/orderbook/' + encodeURIComponent(tokenId))
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (!d || !d.ok) {
+        l2Box.textContent = '❌ ' + ((d && d.error) || 'خطا در دریافت اوردربوک');
+        return;
+      }
+      var ob = d.orderbook;
+      var bidStr = ob.bestBid != null ? (ob.bestBid * 100).toFixed(1) + '¢' : '-';
+      var askStr = ob.bestAsk != null ? (ob.bestAsk * 100).toFixed(1) + '¢' : '-';
+      var sprStr = ob.spread != null ? (ob.spread * 100).toFixed(1) + '¢' : '-';
+      var depthStr = (ob.top5BidUsd != null && ob.top5AskUsd != null)
+        ? ('Top-5 Bid: $' + ob.top5BidUsd + ' | Top-5 Ask: $' + ob.top5AskUsd)
+        : 'عمق L2 زنده در دسترس نیست (اسنپ‌شات محلی)';
+      var obiStr = ob.obi != null ? (' | OBI: ' + (ob.obi >= 0 ? '+' : '') + Math.round(ob.obi * 100) + '%') : '';
+      var pullStr = (ob.liquidityPullPct != null && ob.liquidityPullPct >= 30)
+        ? (' | ⚠️ افت نقدینگی Bid: -' + ob.liquidityPullPct + '%')
+        : '';
+      var srcLabel = ob.source === 'live_clob_l2' ? '🟢 CLOB L2 زنده' : '📦 اسنپ‌شات بازار';
+      l2Box.textContent = srcLabel + ' — Bid: ' + bidStr + ' / Ask: ' + askStr + ' (Spread: ' + sprStr + ') | ' + depthStr + obiStr + pullStr + (ob.note ? (' — ' + ob.note) : '');
+      if (d.health) {
+        var reasons = document.getElementById('modalHealthReasons');
+        var badge = document.getElementById('modalHealthBadge');
+        if (badge) badge.textContent = (d.health.tier === 'STABLE' ? '🟢 ' : d.health.tier === 'DEGRADING' ? '🟡 ' : '🔴 ') + d.health.score + '/100';
+        if (reasons && d.health.flags && d.health.flags.length > 0) {
+          reasons.textContent = '⚠️ ' + d.health.flags.map(function(f) { return f.message; }).join(' | ');
+        }
+      }
+    })
+    .catch(function(err) {
+      l2Box.textContent = '❌ خطا در ارتباط با CLOB: ' + err.message;
+    })
+    .finally(function() {
+      if (btn) { btn.disabled = false; btn.textContent = '🔍 بررسی عمق زنده CLOB (L2)'; }
+    });
+}
+function closeOrderModal() {
+  document.getElementById('orderConfigModal').className = 'modal-backdrop';
+}
+function getSidePrices() {
+  if (!modalCtx) return { marketPrice: 0.25, modelProb: null, beliefProb: null, ev: null };
+  var rawYes = Number(modalCtx.yesPrice || 0.25);
+  var rawNo = Math.max(0.01, 1 - rawYes);
+  var mp = modalState.side === 'YES' ? Math.max(0.01, Math.min(0.99, rawYes)) : Math.max(0.01, Math.min(0.99, rawNo));
+  var modP = modalCtx.modelProb != null ? (modalState.side === 'YES' ? Number(modalCtx.modelProb) : 1 - Number(modalCtx.modelProb)) : null;
+  var belP = modalCtx.beliefProb != null ? (modalState.side === 'YES' ? Number(modalCtx.beliefProb) : 1 - Number(modalCtx.beliefProb)) : modP;
+  return { marketPrice: mp, modelProb: modP, beliefProb: belP, ev: modalCtx.ev };
+}
+function applyAutopilotValues() {
+  var sp = getSidePrices();
+  var smart = computeSmartAutoPilotJS(sp.marketPrice, sp.modelProb, sp.beliefProb, sp.ev, modalState.entryOrderType, 0.01);
+  if (modalState.mode !== 'edit' || modalState.entryOrderType === 'CONDITIONAL_LIMIT_GTC') {
+    modalState.entryPrice = smart.entryPrice;
+  }
+  modalState.tpCents = Number((smart.tpPrice * 100).toFixed(1));
+  modalState.tpPct = smart.tpPct;
+  modalState.slCents = Number((smart.slPrice * 100).toFixed(1));
+  modalState.slPct = smart.slPct;
+  document.getElementById('modalEntryCents').value = Number((modalState.entryPrice * 100).toFixed(1));
+  document.getElementById('modalTpCents').value = modalState.tpCents;
+  document.getElementById('modalTpPct').value = modalState.tpPct;
+  document.getElementById('modalSlCents').value = modalState.slCents;
+  document.getElementById('modalSlPct').value = modalState.slPct;
+  recalcModalPreview();
+}
+function onToggleSmartAutopilot(checked) {
+  modalState.smartAutopilot = Boolean(checked);
+  document.getElementById('modalSmartAutopilot').checked = modalState.smartAutopilot;
+  var card = document.getElementById('autopilotCard');
+  var grid = document.getElementById('autopilotPreviewGrid');
+  var btnMan = document.getElementById('btnSwitchManual');
+  var manSec = document.getElementById('manualTpSlSection');
+  if (modalState.smartAutopilot) {
+    card.className = 'autopilot-box active';
+    grid.style.display = '';
+    btnMan.style.display = '';
+    manSec.style.display = 'none';
+    applyAutopilotValues();
+  } else {
+    card.className = 'autopilot-box';
+    grid.style.display = 'none';
+    btnMan.style.display = 'none';
+    manSec.style.display = 'block';
+    recalcModalPreview();
+  }
+}
+function setModalExecMode(mode) {
+  modalState.executionMode = mode;
+  document.getElementById('execBtnPAPER').className = (mode === 'PAPER') ? 'mode-btn active-dark' : 'mode-btn';
+  document.getElementById('execBtnSHADOW').className = (mode === 'SHADOW') ? 'mode-btn active-blue' : 'mode-btn';
+  document.getElementById('execBtnLIVE').className = (mode === 'LIVE') ? 'mode-btn active-red' : 'mode-btn';
+  var desc = document.getElementById('execModeDesc');
+  if (mode === 'SHADOW') desc.textContent = 'در حالت SHADOW، ربات روی اوردربوک زنده پلی‌مارکت تصمیم می‌گیرد و شبیه‌سازی واقعی انجام می‌دهد (بدون کسر پول).';
+  else if (mode === 'PAPER') desc.textContent = 'در حالت PAPER، سفارش و تست‌های تیک کاملاً در محیط شبیه‌ساز داخلی اجرا می‌شوند.';
+  else desc.textContent = 'در حالت LIVE، سفارش‌ها مستقیماً با تنظیمات کلید کیف‌پول به صرافی پلی‌مارکت ارسال می‌شوند.';
+}
+function setModalOrderType(otype) {
+  modalState.entryOrderType = otype;
+  document.getElementById('orderTypeImmediate').className = (otype === 'IMMEDIATE_MARKETABLE') ? 'mode-btn active-blue' : 'mode-btn';
+  document.getElementById('orderTypeConditional').className = (otype === 'CONDITIONAL_LIMIT_GTC') ? 'mode-btn active-purple' : 'mode-btn';
+  document.getElementById('entryInputLabel').textContent = (otype === 'CONDITIONAL_LIMIT_GTC')
+    ? '⏳ قیمت شرطی خرید (سنت ¢)'
+    : 'قیمت مبنای ورود (سنت ¢)';
+  document.getElementById('apEntryLabel').textContent = (otype === 'CONDITIONAL_LIMIT_GTC')
+    ? 'قیمت خرید شرطی اتوماتیک:'
+    : 'قیمت ورود بازار:';
+  document.getElementById('orderTypeDesc').textContent = (otype === 'IMMEDIATE_MARKETABLE')
+    ? 'همین لحظه در قیمت فعلی بازار خریداری شده و بلافاصله چتر TP/SL فعال می‌شود.'
+    : 'سفارش خرید در قیمت پایین‌تر منتظر می‌ماند؛ به محض رسیدن قیمت و پر شدن، چتر TP/SL خودکار فعال می‌شود.';
+  if (modalState.smartAutopilot) applyAutopilotValues();
+  else recalcModalPreview();
+}
+function setModalSide(side) {
+  modalState.side = side;
+  document.getElementById('sideBtnYES').className = (side === 'YES') ? 'mode-btn active-green' : 'mode-btn';
+  document.getElementById('sideBtnNO').className = (side === 'NO') ? 'mode-btn active-red' : 'mode-btn';
+  document.getElementById('statSideLabel').textContent = side;
+  var sp = getSidePrices();
+  if (modalState.mode !== 'edit') {
+    modalState.entryPrice = sp.marketPrice;
+    document.getElementById('modalEntryCents').value = Number((sp.marketPrice * 100).toFixed(1));
+  }
+  if (modalState.smartAutopilot) applyAutopilotValues();
+  else recalcModalPreview();
+}
+function onManualEntryCentsChange(val) {
+  var c = Math.max(0.5, Math.min(99.5, parseFloat(val) || 25));
+  modalState.entryPrice = Number((c / 100).toFixed(4));
+  modalState.tpCents = Math.min(99.5, Number((c * (1 + modalState.tpPct / 100)).toFixed(1)));
+  modalState.slCents = Math.max(0.5, Number((c * (1 - modalState.slPct / 100)).toFixed(1)));
+  document.getElementById('modalTpCents').value = modalState.tpCents;
+  document.getElementById('modalSlCents').value = modalState.slCents;
+  onToggleSmartAutopilot(false);
+}
+function onModalUsdcChange(val) {
+  var u = Math.max(1, parseFloat(val) || 15);
+  modalState.usdcAmount = u;
+  document.getElementById('modalUsdcAmount').value = u;
+  recalcModalPreview();
+}
+function onManualTpCentsChange(val) {
+  var c = Math.max(0.5, Math.min(99.9, parseFloat(val) || 35));
+  modalState.tpCents = c;
+  var ec = modalState.entryPrice * 100;
+  if (ec > 0) {
+    modalState.tpPct = Number((((c - ec) / ec) * 100).toFixed(1));
+    document.getElementById('modalTpPct').value = modalState.tpPct;
+  }
+  recalcModalPreview();
+}
+function onManualTpPctChange(val) {
+  var p = Math.max(1, parseFloat(val) || 35);
+  modalState.tpPct = p;
+  document.getElementById('modalTpPct').value = p;
+  var ec = modalState.entryPrice * 100;
+  modalState.tpCents = Math.min(99.5, Number((ec * (1 + p / 100)).toFixed(1)));
+  document.getElementById('modalTpCents').value = modalState.tpCents;
+  recalcModalPreview();
+}
+function onManualSlCentsChange(val) {
+  var c = Math.max(0.1, Math.min(99.0, parseFloat(val) || 15));
+  modalState.slCents = c;
+  var ec = modalState.entryPrice * 100;
+  if (ec > 0) {
+    modalState.slPct = Number((((ec - c) / ec) * 100).toFixed(1));
+    document.getElementById('modalSlPct').value = modalState.slPct;
+  }
+  recalcModalPreview();
+}
+function onManualSlPctChange(val) {
+  var p = Math.max(1, Math.min(98, Math.abs(parseFloat(val) || 28)));
+  modalState.slPct = p;
+  document.getElementById('modalSlPct').value = p;
+  var ec = modalState.entryPrice * 100;
+  modalState.slCents = Math.max(0.1, Number((ec * (1 - p / 100)).toFixed(1)));
+  document.getElementById('modalSlCents').value = modalState.slCents;
+  recalcModalPreview();
+}
+function applyModelFairTp() {
+  var sp = getSidePrices();
+  if (sp.modelProb == null) return;
+  var ec = modalState.entryPrice * 100;
+  var fairC = Math.min(99.5, Math.max(ec + 2, Number((sp.modelProb * 100).toFixed(1))));
+  modalState.tpCents = fairC;
+  modalState.tpPct = ec > 0 ? Number((((fairC - ec) / ec) * 100).toFixed(1)) : 35;
+  document.getElementById('modalTpCents').value = modalState.tpCents;
+  document.getElementById('modalTpPct').value = modalState.tpPct;
+  recalcModalPreview();
+}
+function recalcModalPreview() {
+  var sp = getSidePrices();
+  var mktCents = Number((sp.marketPrice * 100).toFixed(1));
+  document.getElementById('statMarketPrice').textContent = mktCents + '¢ ($' + sp.marketPrice.toFixed(3) + ')';
+  document.getElementById('statModelFair').textContent = sp.modelProb != null ? (sp.modelProb * 100).toFixed(1) + '¢ (' + (sp.modelProb * 100).toFixed(1) + '%)' : '-';
+  document.getElementById('statBelief').textContent = sp.beliefProb != null ? (sp.beliefProb * 100).toFixed(1) + '%' : '-';
+  if (sp.ev != null) {
+    var evP = sp.ev * 100;
+    var evEl = document.getElementById('statEv');
+    evEl.textContent = (evP > 0 ? '+' : '') + evP.toFixed(1) + '%';
+    evEl.style.color = evP > 0 ? 'var(--green)' : (evP < 0 ? 'var(--red)' : 'var(--text-dim)');
+  } else {
+    document.getElementById('statEv').textContent = '-';
+  }
+
+  var ep = Math.max(0.005, modalState.entryPrice || 0.25);
+  var ec = Number((ep * 100).toFixed(1));
+  var shares = Number((modalState.usdcAmount / ep).toFixed(2));
+  modalState.quantityShares = shares;
+
+  document.getElementById('modalSharesDisplay').textContent = shares.toFixed(2) + ' Shares (ارزش در صورت برد ۱۰۰¢: $' + shares.toFixed(2) + ')';
+  document.getElementById('apEntryVal').textContent = ec + '¢';
+  document.getElementById('apTpVal').textContent = modalState.tpCents + '¢ (+' + modalState.tpPct + '%)';
+  document.getElementById('apSlVal').textContent = modalState.slCents + '¢ (-' + modalState.slPct + '%)';
+
+  var tpDec = modalState.tpCents / 100.0;
+  var slDec = modalState.slCents / 100.0;
+  var estProfit = Math.max(0, shares * (tpDec - ep));
+  var estLoss = Math.max(0, shares * (ep - slDec));
+  document.getElementById('modalTpProfitLabel').textContent = 'سود خالص: +$' + estProfit.toFixed(2);
+  document.getElementById('modalSlLossLabel').textContent = 'حداکثر ریسک: -$' + estLoss.toFixed(2);
+  document.getElementById('rrSlText').textContent = '🛑 SL: ' + modalState.slCents + '¢ (-$' + estLoss.toFixed(2) + ')';
+  document.getElementById('rrEntryText').textContent = (modalState.entryOrderType === 'CONDITIONAL_LIMIT_GTC' ? '⏳ Limit Buy: ' : '⚡ Entry: ') + ec + '¢ ($' + modalState.usdcAmount.toFixed(2) + ')';
+  document.getElementById('rrTpText').textContent = '🎯 TP: ' + modalState.tpCents + '¢ (+$' + estProfit.toFixed(2) + ')';
+  var rr = (estLoss > 0 && estProfit > 0) ? (estProfit / estLoss).toFixed(2) : null;
+  document.getElementById('rrRatioText').textContent = rr ? ('نسبت ریسک به ریوارد (Risk / Reward): 1 : ' + rr) : '';
+
+  var subBtn = document.getElementById('modalSubmitBtn');
+  if (modalState.mode === 'edit') {
+    subBtn.textContent = '💾 ذخیره تغییرات پوزیشن و بروزرسانی TP/SL';
+    subBtn.className = 'submit-order-btn';
+  } else if (modalState.entryOrderType === 'CONDITIONAL_LIMIT_GTC') {
+    subBtn.textContent = '⏳ ثبت سفارش خرید شرطی در ' + ec + '¢ + مسلح‌سازی خودکار TP/SL';
+    subBtn.className = 'submit-order-btn purple';
+  } else {
+    subBtn.textContent = '⚡ ثبت سفارش خرید فوری (' + ec + '¢) + فعال‌سازی TP/SL';
+    subBtn.className = 'submit-order-btn';
+  }
+}
+function submitOrderModal() {
+  if (!modalCtx) return;
+  var sp = getSidePrices();
+  var tokenId = (modalState.side === 'NO' && modalCtx.noTokenId) ? modalCtx.noTokenId : modalCtx.tokenId;
+  var tpDec = Number((modalState.tpCents / 100.0).toFixed(4));
+  var slDec = Number((modalState.slCents / 100.0).toFixed(4));
+  var autoExit = modalState.smartAutopilot ? true : document.getElementById('modalAutoExitEnabled').checked;
+  var tpEn = modalState.smartAutopilot ? true : document.getElementById('modalTpEnabled').checked;
+  var slEn = modalState.smartAutopilot ? true : document.getElementById('modalSlEnabled').checked;
+  var metarStop = modalState.smartAutopilot ? true : document.getElementById('modalMetarStop').checked;
+  var sell99 = modalState.smartAutopilot ? true : document.getElementById('modalAutoSell99').checked;
+  var trailEn = modalState.smartAutopilot ? true : document.getElementById('modalTrailingEnabled').checked;
+  var trailPct = parseFloat(document.getElementById('modalTrailingPct').value) || 8.0;
+  var ratchetEn = modalState.smartAutopilot ? true : document.getElementById('modalProfitRatchet').checked;
+  var bePct = parseFloat(document.getElementById('modalBreakEvenPct').value) || 15.0;
+  var slConfModel = modalState.smartAutopilot ? true : document.getElementById('modalSlConfirmModel').checked;
+  var exitPol = document.getElementById('modalExitPolicy').value || 'MARKETABLE_FAK';
+  var slipPct = parseFloat(document.getElementById('modalSlippagePct').value) || 2.0;
+  var tickSz = parseFloat(document.getElementById('modalTickSize').value) || 0.01;
+
+  var apiEndpoint = (modalState.mode === 'edit') ? '/api/locks/rules' : '/api/locks';
+  var apiMethod = (modalState.mode === 'edit') ? 'PATCH' : 'POST';
+  var payload = {
+    mode: modalState.mode,
+    update_existing: (modalState.mode === 'edit'),
+    city: modalCtx.city,
+    date: modalCtx.date,
+    market_id: modalCtx.marketId,
+    token_id: tokenId,
+    side: modalState.side,
+    price: sp.marketPrice,
+    limit_buy_price: (modalState.entryOrderType === 'CONDITIONAL_LIMIT_GTC') ? modalState.entryPrice : null,
+    entry_order_type: modalState.entryOrderType,
+    smart_autopilot: modalState.smartAutopilot,
+    market_type: (modalCtx.marketType || 'max'),
+    execution_mode: modalState.executionMode,
+    exit_policy: exitPol,
+    quantity_shares: modalState.quantityShares,
+    usdc_amount: modalState.usdcAmount,
+    auto_exit_enabled: autoExit,
+    tp_enabled: tpEn,
+    tp_price: tpEn ? tpDec : null,
+    tp_pct: tpEn ? modalState.tpPct : null,
+    sl_enabled: slEn,
+    sl_price: slEn ? slDec : null,
+    sl_pct: slEn ? modalState.slPct : null,
+    max_slippage_pct: slipPct,
+    tick_size: tickSz,
+    trailing_stop_enabled: trailEn,
+    trailing_offset_pct: trailPct,
+    trailing_activation_pct: 18.0,
+    profit_ratchet_enabled: ratchetEn,
+    break_even_trigger_pct: bePct,
+    sl_confirm_with_model: slConfModel,
+    sl_confirm_ticks: slConfModel ? 2 : 1,
+    metar_auto_stop: metarStop,
+    auto_sell_99c: sell99,
+    force_override: Boolean(document.getElementById('modalForceOverride') && document.getElementById('modalForceOverride').checked)
+  };
+
+  fetch(apiEndpoint, {
+    method: apiMethod,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }).then(function(r) { return r.json(); }).then(function(res) {
+    var fb = document.getElementById('modalFeedbackBox');
+    if (res && res.ok) {
+      closeOrderModal();
+      window.location.reload();
+    } else if (fb) {
+      fb.style.display = 'block';
+      fb.style.background = '#fdeceb';
+      fb.style.color = '#dc2626';
+      fb.style.border = '1px solid #dc262655';
+      fb.textContent = '❌ ' + ((res && res.error) || 'خطا در ثبت سفارش');
+    }
+  }).catch(function(err) {
+    var fb = document.getElementById('modalFeedbackBox');
+    if (fb) {
+      fb.style.display = 'block';
+      fb.style.background = '#fdeceb';
+      fb.style.color = '#dc2626';
+      fb.style.border = '1px solid #dc262655';
+      fb.textContent = '❌ خطای ارتباط با سرور: ' + err.message;
+    }
+  });
+}
+function runModalSimulateTick() {
+  if (!modalCtx) return;
+  var bidCents = parseFloat(document.getElementById('simBidCents').value || '0');
+  var askInputEl = document.getElementById('simAskCents');
+  var askCentsRaw = askInputEl && askInputEl.value !== '' ? parseFloat(askInputEl.value) : null;
+  var metarElim = document.getElementById('simMetarElim').checked;
+  var resBox = document.getElementById('simResultBox');
+  resBox.style.display = 'block';
+  if (isNaN(bidCents) || bidCents <= 0 || bidCents >= 100) {
+    resBox.style.background = '#fdeceb';
+    resBox.style.color = '#dc2626';
+    resBox.style.border = '1px solid #dc262655';
+    resBox.textContent = '❌ قیمت شبیه‌سازی باید بین 0.5 و 99.9 سنت باشد.';
+    return;
+  }
+  fetch('/api/locks/simulate-tick', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      city: modalCtx.city,
+      date: modalCtx.date,
+      market_id: modalCtx.marketId,
+      simulated_bid: Number((bidCents / 100.0).toFixed(4)),
+      simulated_ask: (askCentsRaw != null && !isNaN(askCentsRaw) && askCentsRaw > 0 && askCentsRaw < 100) ? Number((askCentsRaw / 100.0).toFixed(4)) : null,
+      force_metar_eliminated: metarElim
+    })
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (d && d.ok) {
+      resBox.style.background = d.triggered ? '#e8f8ee' : '#eff6ff';
+      resBox.style.color = d.triggered ? '#16a34a' : '#2563eb';
+      resBox.style.border = d.triggered ? '1px solid #16a34a55' : '1px solid #2563eb44';
+      resBox.textContent = d.message;
+    } else {
+      resBox.style.background = '#fdeceb';
+      resBox.style.color = '#dc2626';
+      resBox.style.border = '1px solid #dc262655';
+      resBox.textContent = '❌ ' + ((d && d.error) || 'خطا در شبیه‌سازی');
+    }
+  }).catch(function(err) {
+    resBox.style.background = '#fdeceb';
+    resBox.style.color = '#dc2626';
+    resBox.style.border = '1px solid #dc262655';
+    resBox.textContent = '❌ خطا: ' + err.message;
+  });
+}
+function quickLockBucket(city, cityName, date, marketId, tokenId, side, price, label, marketType) {
+  setLockStatus(marketId, '⏳ در حال ثبت قفل معمولی...', '#eab308');
+  fetch('/api/locks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      city: city,
+      date: date,
+      market_id: marketId,
+      token_id: tokenId,
+      side: side,
+      price: price,
+      market_type: marketType || 'max',
+      auto_exit_enabled: false,
+      tp_enabled: false,
+      sl_enabled: false,
+      smart_autopilot: false,
+      metar_auto_stop: false,
+      auto_sell_99c: false,
+      usdc_amount: null
+    })
+  }).then(function(r) { return r.json(); }).then(function(res) {
+    if (res && res.ok) {
+      setLockStatus(marketId, '✔ قفل معمولی با موفقیت ثبت شد!', '#16a34a');
+      window.location.reload();
+    } else {
+      setLockStatus(marketId, '❌ ' + ((res && res.error) || 'خطا در ثبت قفل'), '#dc2626');
+    }
+  }).catch(function() {
+    setLockStatus(marketId, '❌ خطای ارتباط با سرور', '#dc2626');
+  });
+}
+function unlockBucket(city, cityName, date, marketId, label) {
+  setLockStatus(marketId, '⏳ در حال حذف قفل...', '#eab308');
+  fetch('/api/locks/unlock', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ city: city, cityName: cityName, date: date, market_id: marketId, label: label, force_exit: true })
+  }).then(function(r) { return r.json(); }).then(function(res) {
+    if (res && res.ok) {
+      setLockStatus(marketId, '✔ قفل با موفقیت حذف و بسته شد.', '#16a34a');
+      window.location.reload();
+    } else {
+      setLockStatus(marketId, '❌ ' + ((res && res.error) || 'خطا در حذف قفل'), '#dc2626');
+    }
+  }).catch(function() {
+    setLockStatus(marketId, '❌ خطای ارتباط با سرور', '#dc2626');
+  });
+}
+function computeRelativeTimes() {
+  var now = new Date();
+  document.querySelectorAll('.relative-time').forEach(function(el) {
+    var ts = el.getAttribute('data-ts');
+    if (!ts) return;
+    var then = new Date(ts);
+    if (isNaN(then.getTime())) return;
+    var diffMin = Math.round((now - then) / 60000);
+    if (diffMin < 0) diffMin = 0;
+    var h = Math.floor(diffMin / 60);
+    var m = diffMin % 60;
+    var kind = el.getAttribute('data-kind') || '';
+    el.textContent = h + 'h ' + m + 'm ago' + (kind ? (' -- ' + kind) : '');
+  });
+}
+window.addEventListener('DOMContentLoaded', function() {
+  computeRelativeTimes();
+  filterAccuracyTable();
+});
+</script>
+</body>
+</html>`;
+}
+
+export function renderStrategyLabPage(store: WeatherDataStore): string {
+  const profiles = [...store.getProfiles().values()]
+    .filter((p) => p.market_type === 'max')
+    .sort((a, b) => b.recent_hit_pct - a.recent_hit_pct || a.recent_mae - b.recent_mae);
+  const historyRows = store.getHistoryRows();
+  const closedCount = historyRows.length;
+  const wins = historyRows.filter((r) => (r.outcome_pct ?? 0) > 0).length;
+  const winRate = closedCount > 0 ? ((wins / closedCount) * 100).toFixed(1) : '0.0';
+  const avgPnl =
+    closedCount > 0
+      ? (historyRows.reduce((s, r) => s + (r.outcome_pct ?? 0), 0) / closedCount).toFixed(1)
+      : '0.0';
+
+  const cityRows = profiles
+    .map((p, idx) => {
+      const weightsStr = Object.entries(p.submodel_weights)
+        .map(([k, v]) => `${k.toUpperCase()}: ${Math.round(v * 100)}%`)
+        .join(' | ');
+      return (
+        `<tr><td>${idx + 1}</td><td><b>${escapeHtml(p.city_name)}</b>${p.is_us ? ' 🇺🇸' : ''}</td>` +
+        `<td><span class="form-badge form-${p.form_status}">${escapeHtml(p.form_label)}</span></td>` +
+        `<td class="ltr-inline"><b>${p.recent_hit_pct}%</b></td>` +
+        `<td class="ltr-inline">${p.recent_within1_pct}%</td>` +
+        `<td class="ltr-inline">${p.recent_mae}°${p.unit}</td>` +
+        `<td class="ltr-inline">${p.recent_bias >= 0 ? '+' : ''}${p.recent_bias}°${p.unit}</td>` +
+        `<td class="ltr-inline" style="font-size:11.5px">${escapeHtml(weightsStr || '-')}</td>` +
+        `<td>${gateBadgeHtml(p.gate_decision)}</td></tr>`
+      );
+    })
+    .join('');
+
+  const guardCfg = store.getSignalGuardConfig();
+  const bt = store.getHistoricalGateBacktest();
+  const fmtUnit = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
+  const fmtPct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+
+  return `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WeatherBet -- آزمایشگاه کمّی و استراتژی شهرها</title>
+<style>
+* { box-sizing: border-box; }
+:root{--bg:#eef1f6;--surface:#ffffff;--surface-2:#f6f8fb;--border:#dde3ec;--text:#1f2430;--text-dim:#6b7684;--accent:#2563eb;--green:#16a34a;--green-bg:#e8f8ee;--red:#dc2626;--red-bg:#fdeceb;--amber:#b45309;--amber-bg:#fef3e0;--blue:#2563eb;--blue-bg:#eaf1ff;--purple:#9333ea;--purple-bg:#f3e8ff;}
+body{background:var(--bg);color:var(--text);font-family:"Vazirmatn","IRANSans","Segoe UI",Tahoma,Arial,sans-serif;margin:0;padding:0;font-size:14.5px;line-height:1.55;}
+.container{max-width:1280px;margin:0 auto;padding:16px 20px}
+.top-header-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid var(--border);}
+.tab-btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;text-decoration:none;display:inline-block}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:16px}
+.kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px}
+.kpi-title{font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:4px}
+.kpi-val{font-size:22px;font-weight:800}
+.kpi-sub{font-size:11.5px;color:var(--text-dim);margin-top:4px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}
+.table-scroll{overflow-x:auto;border:1px solid var(--border);border-radius:8px}
+table{width:100%;min-width:680px;border-collapse:collapse;font-size:13px;background:var(--surface);font-variant-numeric:tabular-nums}
+th,td{padding:10px 8px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap}
+th{background:var(--surface-2);color:var(--text-dim);font-size:11.5px;font-weight:600}
+.ltr-inline{direction:ltr;unicode-bidi:embed}
+.win{color:var(--green);font-weight:700}
+.loss{color:var(--red);font-weight:700}
+.form-badge{border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;border:1px solid}
+.form-hot{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
+.form-stable{background:var(--blue-bg);color:var(--blue);border-color:#2563eb44}
+.form-cold_drop{background:var(--amber-bg);color:var(--amber);border-color:#b4530955}
+.form-weak{background:var(--red-bg);color:var(--red);border-color:#dc262644}
+.gate-badge{background:var(--purple-bg);color:var(--purple);border:1px solid #9333ea44;border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="top-header-bar">
+    <h1 style="font-size:19px;margin:0">🔬 آزمایشگاه کمّی و استراتژی شهرها (Quant Strategy Lab)</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a href="/" class="tab-btn">← بازگشت به داشبورد ساده</a>
+      <a href="/api/daily-report" class="tab-btn" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe">📅 گزارش روزانه (JSON)</a>
+    </div>
+  </header>
+  <main>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-title">تعداد کل معاملات بسته‌شده (Forensic History)</div>
+        <div class="kpi-val">${closedCount}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">نرخ برد معاملات (Win Rate)</div>
+        <div class="kpi-val" style="color:var(--green)">${winRate}%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">میانگین برآیند هر معامله</div>
+        <div class="kpi-val" style="color:${Number(avgPnl) >= 0 ? 'var(--green)' : 'var(--red)'}">${Number(avgPnl) >= 0 ? '+' : ''}${avgPnl}%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">حالت فعلی گارد کیفیت سیگنال</div>
+        <div class="kpi-val" style="font-size:17px;color:${guardCfg.mode === 'ENFORCE' ? 'var(--green)' : 'var(--amber)'}">${guardCfg.mode === 'ENFORCE' ? '🛡️ مسدودسازی (ENFORCE)' : '🟡 هشدار ایمن (ADVISORY)'}</div>
+        <div class="kpi-sub">حداکثر اسپرد: <span class="ltr-inline">${guardCfg.maxSpreadCents}¢</span> • کف لبه مدل: <span class="ltr-inline">${guardCfg.minModelEdgeCents}¢</span> • گارد خلاء: <span class="ltr-inline">${guardCfg.liquidityVacuumGapCents}¢</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;font-size:15.5px">🛡️ بک‌تست تجربی گارد کیفیت سیگنال روی تاریخچه معاملات (${bt.sampleSize} معامله دارای داده Bid و Fair)</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>دسته معاملات</th><th>تعداد</th><th>برد / باخت</th><th>نرخ برد (WR)</th>
+              <th>میانگین PnL</th><th>برآیند تجمعی ($1/معامله)</th><th>ضرر سنگین (≤ -50%)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>کل معاملات بدون فیلتر (Baseline)</b></td>
+              <td class="ltr-inline">${bt.baseline.count}</td>
+              <td class="ltr-inline">${bt.baseline.wins} / ${bt.baseline.losses}</td>
+              <td class="ltr-inline">${bt.baseline.winRatePct}%</td>
+              <td class="ltr-inline ${bt.baseline.avgPnlPct >= 0 ? 'win' : 'loss'}">${fmtPct(bt.baseline.avgPnlPct)}</td>
+              <td class="ltr-inline ${bt.baseline.totalUnitPnl >= 0 ? 'win' : 'loss'}">${fmtUnit(bt.baseline.totalUnitPnl)}</td>
+              <td class="ltr-inline">${bt.baseline.severeLossCount}</td>
+            </tr>
+            <tr style="background:rgba(232,248,238,0.45)">
+              <td><b>🟢 معاملات تاییدشده توسط گارد کیفیت</b></td>
+              <td class="ltr-inline">${bt.passed.count}</td>
+              <td class="ltr-inline">${bt.passed.wins} / ${bt.passed.losses}</td>
+              <td class="ltr-inline win">${bt.passed.winRatePct}%</td>
+              <td class="ltr-inline ${bt.passed.avgPnlPct >= 0 ? 'win' : 'loss'}">${fmtPct(bt.passed.avgPnlPct)}</td>
+              <td class="ltr-inline ${bt.passed.totalUnitPnl >= 0 ? 'win' : 'loss'}">${fmtUnit(bt.passed.totalUnitPnl)}</td>
+              <td class="ltr-inline win">${bt.passed.severeLossCount}</td>
+            </tr>
+            <tr style="background:rgba(253,236,235,0.45)">
+              <td><b>🔴 معاملات شکننده / مسدودشده توسط گارد</b></td>
+              <td class="ltr-inline">${bt.blocked.count}</td>
+              <td class="ltr-inline">${bt.blocked.wins} / ${bt.blocked.losses}</td>
+              <td class="ltr-inline">${bt.blocked.winRatePct}%</td>
+              <td class="ltr-inline ${bt.blocked.avgPnlPct >= 0 ? 'win' : 'loss'}">${fmtPct(bt.blocked.avgPnlPct)}</td>
+              <td class="ltr-inline ${bt.blocked.totalUnitPnl >= 0 ? 'win' : 'loss'}">${fmtUnit(bt.blocked.totalUnitPnl)}</td>
+              <td class="ltr-inline loss">${bt.blocked.severeLossCount}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="kpi-sub" style="margin-top:8px">
+        • معاملات با شانس مدل صفر (0¢): <b>${bt.zeroFairCount} مورد</b> با میانگین <b>${fmtPct(bt.zeroFairAvgPnlPct)}</b> &nbsp;|&nbsp;
+        • خروج‌های خودکارِ گرفتار در خلاء نقدینگی (شکاف Mid-Bid ≥ ${guardCfg.liquidityVacuumGapCents}¢): <b>${bt.vacuumExitsCount} مورد</b>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;font-size:15.5px">ماتریس استراتژی، وزن زیرمدل‌ها (EWMA BMA) و تصمیم گیت کالیبراسیون</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>شهر</th><th>وضعیت فرم</th><th>دقت باکت دقیق</th>
+              <th>دقت ±1 باکت</th><th>MAE اخیر</th><th>بایاس اخیر</th>
+              <th>وزن زیرمدل‌ها (BMA)</th><th>تصمیم گیت</th>
+            </tr>
+          </thead>
+          <tbody>${cityRows}</tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>`;
+}

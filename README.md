@@ -4,9 +4,9 @@ Internal meteorological verification toolkit for multi-model ensemble temperatur
 
 ## Modules
 
-- Station bias & regime calibration (`forecasting.py`)
-- Diurnal temperature range verification (`resolution.py`)
-- Automated telemetry aggregation
+- Smart 14-day calibration gate & ensemble engine (`src/lib/calibrationEngine.ts`)
+- Auto-exit rules, profit ratchet, and tick simulator (`src/lib/autoExitEngine.ts`)
+- Dashboard server & telemetry data store (`server.ts`, `src/lib/dataStore.ts`)
 
 ## Local Run
 

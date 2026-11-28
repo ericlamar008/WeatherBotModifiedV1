@@ -1,0 +1,738 @@
+import {
+  GEM_PRUNED_CITIES,
+  GEO_UPGRADED_CITIES,
+  LOCATIONS,
+  US_CITIES,
+  getCityName,
+  getCitySlugFromName,
+} from './locations';
+import type { SignalHealthAssessment } from './signalQualityEngine';
+
+export const RESOLVED_LIKE_STATUSES = new Set(['resolved', 'resolved_no_signal', 'expired_no_signal']);
+export const CLOSED_LOCK_STATUSES = new Set([
+  'closed_manual',
+  'closed_resolved',
+  'closed_auto_tp',
+  'closed_auto_sl',
+  'closed_auto_metar',
+  'closed_auto_trailing',
+]);
+export const BUCKET_PLAUSIBILITY_MIN = 0.05;
+export const EV_GATE_THRESHOLD = 0.1;
+
+export interface AccuracyRecord {
+  city: string;
+  city_name: string;
+  date: string;
+  market_type: 'max' | 'min';
+  forecast_mean: number;
+  actual_temp: number;
+  abs_error: number;
+  signed_bias: number;
+}
+
+export interface CityFormProfile {
+  city: string;
+  city_name: string;
+  market_type: 'max' | 'min';
+  unit: 'C' | 'F';
+  is_us: boolean;
+  recent_n: number;
+  recent_hit_pct: number;
+  recent_within1_pct: number;
+  recent_mae: number;
+  recent_bias: number;
+  old_n: number;
+  old_hit_pct: number | null;
+  old_mae: number | null;
+  old_bias: number | null;
+  hit_delta_pct: number | null;
+  form_status: 'hot' | 'stable' | 'cold_drop' | 'weak';
+  form_label: string;
+  raw_shadow_mae: number | null;
+  calibrated_mae: number | null;
+  raw_shadow_hit_pct: number | null;
+  calibrated_hit_pct: number | null;
+  gate_decision: 'use_calibrated' | 'revert_to_shadow' | 'sign_flip_damped' | 'smart_submodel_blend';
+  gate_reason: string;
+  sign_flip_detected: boolean;
+  best_submodel: string | null;
+  worst_submodel: string | null;
+  submodel_maes: Record<string, number>;
+  submodel_weights: Record<string, number>;
+}
+
+export interface DistributionBucket {
+  question?: string;
+  market_id: string | number;
+  range?: [number, number];
+  yes_price?: number | null;
+  no_price?: number | null;
+  best_bid?: number | null;
+  best_ask?: number | null;
+  bid_ask_spread?: number | null;
+  ask?: number | null;
+  effective_ask?: number | null;
+  yes_token_id?: string | null;
+  no_token_id?: string | null;
+  model_prob?: number | null;
+  belief_prob?: number | null;
+  ev?: number | null;
+  intraday_eliminated?: boolean;
+  prev_scan6h_model_prob?: number | null;
+  model_prob_6h_change?: number | null;
+  model_prob_10m_change?: number | null;
+  model_prob_change?: number | null;
+  prev_10m_yes_price?: number | null;
+  yes_price_10m_change?: number | null;
+  yes_price_10m_pct_change?: number | null;
+  prev_scan6h_yes_price?: number | null;
+  scan6h_yes_price?: number | null;
+  yes_price_6h_change?: number | null;
+  yes_price_6h_pct_change?: number | null;
+  yes_price_change?: number | null;
+  smart_model_prob?: number;
+  smart_belief_prob?: number;
+  smart_ev?: number | null;
+  swing_edge?: number;
+  swing_upside_pct?: number;
+  is_smart_main?: boolean;
+  signal_health?: SignalHealthAssessment;
+}
+
+export interface MarketRecord {
+  city: string;
+  city_name?: string;
+  date: string;
+  unit?: string;
+  status?: string;
+  market_type?: 'max' | 'min';
+  hours_left?: number | null;
+  time_status?: string;
+  forecast_mean?: number | null;
+  forecast_mean_shadow?: number | null;
+  sigma?: number | null;
+  actual_temp?: number | null;
+  model_means_raw?: Record<string, number | null>;
+  model_spread?: number | null;
+  observed_intraday_temp?: number | null;
+  resolve_source_info?: Record<string, unknown>;
+  full_distribution?: DistributionBucket[];
+  committed_allocation?: Array<{ role?: string; market_id?: string | number }> | null;
+  live_allocation?: Array<{ role?: string; market_id?: string | number }> | null;
+  city_form?: CityFormProfile | null;
+  smart_forecast_mean?: number | null;
+  smart_sigma?: number;
+  smart_main_market_id?: string | null;
+  diurnal_warning?: string | null;
+}
+
+export function roundHalfUp(val: number): number {
+  if (val >= 0) return Math.floor(val + 0.5);
+  return -Math.floor(Math.abs(val) + 0.5);
+}
+
+export function toCents(priceVal: number | null | undefined): number | null {
+  if (priceVal == null || Number.isNaN(priceVal)) return null;
+  return roundHalfUp(Number(priceVal) * 100.0);
+}
+
+export function calcCentConsistentPct(
+  entryPrice: number | null | undefined,
+  exitPrice: number | null | undefined,
+): { entryCents: number | null; exitCents: number | null; pct: number | null; pctInt: number | null } {
+  const entryCents = toCents(entryPrice);
+  const exitCents = toCents(exitPrice);
+  if (entryCents == null || exitCents == null || entryCents <= 0) {
+    return { entryCents, exitCents, pct: null, pctInt: null };
+  }
+  const diffC = exitCents - entryCents;
+  if (diffC === 0) {
+    return { entryCents, exitCents, pct: 0.0, pctInt: 0 };
+  }
+  const pctExact = (diffC / entryCents) * 100.0;
+  return {
+    entryCents,
+    exitCents,
+    pct: Number(pctExact.toFixed(1)),
+    pctInt: roundHalfUp(pctExact),
+  };
+}
+
+export function labelForRange(rng: [number, number] | undefined | null, unitSym: string): string {
+  if (!rng || rng.length < 2) return '?';
+  const [low, high] = rng;
+  if (low <= -998 && high >= 998) return `?${unitSym}`;
+  if (low <= -998) return `≤${high}${unitSym}`;
+  if (high >= 998) return `≥${low}${unitSym}`;
+  if (low === high) return `${low}${unitSym}`;
+  return `${low}-${high}${unitSym}`;
+}
+
+export function isExactBucketHit(forecast: number, actual: number, isFahrenheit: boolean): boolean {
+  if (isFahrenheit) return Math.abs(forecast - actual) <= 1.0;
+  return Math.round(forecast) === Math.round(actual);
+}
+
+export function isWithinOneBucketHit(forecast: number, actual: number, isFahrenheit: boolean): boolean {
+  if (isFahrenheit) return Math.abs(forecast - actual) <= 2.5;
+  return Math.abs(forecast - actual) <= 1.25;
+}
+
+export function studentTCdf5(t: number): number {
+  const s5 = Math.sqrt(5.0);
+  const z = t / s5;
+  const denom = 1.0 + z * z;
+  const exact = 0.5 + (1.0 / Math.PI) * (Math.atan(z) + (z / denom) * (1.0 + 2.0 / (3.0 * denom)));
+  return Math.max(0.0001, Math.min(0.9999, exact));
+}
+
+export function parseCsvLine(line: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      result.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current);
+  return result;
+}
+
+export function buildCityFormProfiles(
+  allMarkets: MarketRecord[],
+  accuracyCsvRows: string[][],
+  calibrationData: Record<string, Record<string, unknown>>,
+): Map<string, CityFormProfile> {
+  const accRecords: AccuracyRecord[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const cols of accuracyCsvRows) {
+    if (cols.length >= 9 && cols[4] !== '' && cols[6] !== '') {
+      const cityName = cols[0].trim();
+      const slug = getCitySlugFromName(cityName);
+      const mtype: 'max' | 'min' = cols[2].trim() === 'کمینه' ? 'min' : 'max';
+      const fVal = Number(cols[4]);
+      const aVal = Number(cols[6]);
+      if (Number.isNaN(fVal) || Number.isNaN(aVal)) continue;
+      const absErr = cols[7] !== '' && !Number.isNaN(Number(cols[7])) ? Number(cols[7]) : Math.abs(fVal - aVal);
+      const dateStr = cols[1].trim();
+      accRecords.push({
+        city: slug,
+        city_name: getCityName(slug, cityName),
+        date: dateStr,
+        market_type: mtype,
+        forecast_mean: fVal,
+        actual_temp: aVal,
+        abs_error: absErr,
+        signed_bias: aVal - fVal,
+      });
+      seenKeys.add(`${slug}|${dateStr}|${mtype}`);
+    }
+  }
+
+  const marketByKey = new Map<string, MarketRecord>();
+  for (const m of allMarkets) {
+    const mtype: 'max' | 'min' = m.market_type === 'min' ? 'min' : 'max';
+    const key = `${m.city}|${m.date}|${mtype}`;
+    marketByKey.set(key, m);
+    if (
+      m.status &&
+      RESOLVED_LIKE_STATUSES.has(m.status) &&
+      m.forecast_mean != null &&
+      m.actual_temp != null &&
+      !seenKeys.has(key)
+    ) {
+      const fVal = Number(m.forecast_mean);
+      const aVal = Number(m.actual_temp);
+      accRecords.push({
+        city: m.city,
+        city_name: getCityName(m.city, m.city_name),
+        date: m.date,
+        market_type: mtype,
+        forecast_mean: fVal,
+        actual_temp: aVal,
+        abs_error: Math.abs(fVal - aVal),
+        signed_bias: aVal - fVal,
+      });
+      seenKeys.add(key);
+    }
+  }
+
+  const grouped = new Map<string, AccuracyRecord[]>();
+  for (const r of accRecords) {
+    const gk = `${r.city}|${r.market_type}`;
+    const list = grouped.get(gk);
+    if (list) list.push(r);
+    else grouped.set(gk, [r]);
+  }
+
+  for (const cSlug of Object.keys(LOCATIONS)) {
+    const gk = `${cSlug}|max`;
+    if (!grouped.has(gk) && `${cSlug}_D0` in calibrationData) {
+      grouped.set(gk, []);
+    }
+  }
+
+  const profiles = new Map<string, CityFormProfile>();
+  for (const [gk, records] of grouped.entries()) {
+    const [slug, mtypeRaw] = gk.split('|');
+    const mtype: 'max' | 'min' = mtypeRaw === 'min' ? 'min' : 'max';
+    records.sort((a, b) => a.date.localeCompare(b.date));
+
+    const isUs = US_CITIES.has(slug);
+    const unit: 'C' | 'F' = isUs ? 'F' : 'C';
+    const recentCutoff = '2026-10-10';
+    const oldCutoff = '2026-10-05';
+    const recent = records.filter((r) => r.date >= recentCutoff);
+    const older = records.filter((r) => r.date < oldCutoff);
+    const activeRecent = recent.length >= 3 ? recent : records.slice(-14);
+
+    const rHits = activeRecent.filter((r) => isExactBucketHit(r.forecast_mean, r.actual_temp, isUs)).length;
+    const rW1 = activeRecent.filter((r) => isWithinOneBucketHit(r.forecast_mean, r.actual_temp, isUs)).length;
+    let rMae =
+      activeRecent.length > 0
+        ? activeRecent.reduce((s, r) => s + r.abs_error, 0) / activeRecent.length
+        : isUs
+          ? 1.2
+          : 0.65;
+    let rBias =
+      activeRecent.length > 0 ? activeRecent.reduce((s, r) => s + r.signed_bias, 0) / activeRecent.length : 0.0;
+
+    let recentNEff = activeRecent.length;
+    let recentHitPct = activeRecent.length > 0 ? Number(((rHits / activeRecent.length) * 100).toFixed(1)) : 0.0;
+    let recentW1Pct = activeRecent.length > 0 ? Number(((rW1 / activeRecent.length) * 100).toFixed(1)) : 0.0;
+
+    let oldNEff = older.length;
+    let oldHitPct: number | null = null;
+    let oldMae: number | null = null;
+    let oldBias: number | null = null;
+    if (older.length >= 3) {
+      const oHits = older.filter((r) => isExactBucketHit(r.forecast_mean, r.actual_temp, isUs)).length;
+      oldHitPct = Number(((oHits / older.length) * 100).toFixed(1));
+      oldMae = Number((older.reduce((s, r) => s + r.abs_error, 0) / older.length).toFixed(2));
+      oldBias = Number((older.reduce((s, r) => s + r.signed_bias, 0) / older.length).toFixed(2));
+    }
+
+    const calKey = mtype === 'min' ? `${slug}_min_D0` : `${slug}_D0`;
+    const calEntry = calibrationData[calKey];
+    const minDirectRecords = mtype === 'max' && GEO_UPGRADED_CITIES.has(slug) ? 5 : 10;
+
+    if (calEntry && activeRecent.length < minDirectRecords) {
+      const calMae = Number(calEntry.live_mae ?? calEntry.base_mae ?? rMae);
+      const calNTotal = Math.floor(Number(calEntry.n_live ?? calEntry.n_samples ?? 30));
+      const calNRec = Math.max(Math.floor(Number(calEntry.recent_14d_n ?? 14)), 10);
+      const sEff = Math.max(0.28, calMae / 0.9488);
+      const w0 = isUs ? 1.0 : 0.52;
+      const w1 = isUs ? 3.0 : 1.52;
+      const calHitProb = Math.max(0.15, Math.min(0.92, 2.0 * studentTCdf5(w0 / sEff) - 1.0));
+      const calW1Prob = Math.max(calHitProb, Math.min(0.99, 2.0 * studentTCdf5(w1 / sEff) - 1.0));
+
+      const priorRecN = Math.max(0, calNRec - activeRecent.length);
+      recentNEff = activeRecent.length + priorRecN;
+      if (recentNEff > 0) {
+        const sumErr = activeRecent.reduce((s, r) => s + r.abs_error, 0);
+        const sumBias = activeRecent.reduce((s, r) => s + r.signed_bias, 0);
+        rMae = (sumErr + priorRecN * calMae) / recentNEff;
+        const calRecBias = -Number(calEntry.recent_14d_bias ?? calEntry.live_bias_raw ?? 0);
+        rBias = (sumBias + priorRecN * calRecBias) / recentNEff;
+        recentHitPct = Number((((rHits + priorRecN * calHitProb) / recentNEff) * 100).toFixed(1));
+        recentW1Pct = Number((((rW1 + priorRecN * calW1Prob) / recentNEff) * 100).toFixed(1));
+      }
+
+      if (oldHitPct == null && calNTotal > recentNEff) {
+        oldNEff = calNTotal - activeRecent.length;
+        oldMae = Number(Number(calEntry.base_mae ?? calMae).toFixed(2));
+        const sOld = Math.max(0.28, oldMae / 0.9488);
+        oldHitPct = Number((Math.max(0.15, Math.min(0.92, 2.0 * studentTCdf5(w0 / sOld) - 1.0)) * 100).toFixed(1));
+        oldBias = Number((-Number(calEntry.live_bias_raw ?? calEntry.base_bias_raw ?? 0)).toFixed(2));
+      }
+    } else if (calEntry && oldHitPct == null) {
+      const calMae = Number(calEntry.base_mae ?? calEntry.live_mae ?? rMae);
+      const calNTotal = Math.floor(Number(calEntry.n_live ?? calEntry.n_samples ?? 30));
+      oldNEff = Math.max(10, calNTotal - activeRecent.length);
+      oldMae = Number(calMae.toFixed(2));
+      const w0 = isUs ? 1.0 : 0.52;
+      const sOld = Math.max(0.28, oldMae / 0.9488);
+      oldHitPct = Number((Math.max(0.15, Math.min(0.92, 2.0 * studentTCdf5(w0 / sOld) - 1.0)) * 100).toFixed(1));
+      oldBias = Number((-Number(calEntry.base_bias_raw ?? 0)).toFixed(2));
+    }
+
+    const hitDelta = oldHitPct != null ? Number((recentHitPct - oldHitPct).toFixed(1)) : null;
+
+    // Shadow & Sub-models
+    const shadowErrs: number[] = [];
+    const calErrs: number[] = [];
+    let shadowHits = 0;
+    let calHits = 0;
+    const submodelErrs: Record<string, number[]> = {};
+
+    for (const r of records) {
+      if (r.date < '2026-09-25') continue;
+      const mkt = marketByKey.get(`${slug}|${r.date}|${mtype}`);
+      if (!mkt) continue;
+      const actual = r.actual_temp;
+      const fCal = mkt.forecast_mean;
+      const fSh = mkt.forecast_mean_shadow;
+      if (fCal != null && fSh != null) {
+        calErrs.push(Math.abs(Number(fCal) - actual));
+        shadowErrs.push(Math.abs(Number(fSh) - actual));
+        if (isExactBucketHit(Number(fCal), actual, isUs)) calHits++;
+        if (isExactBucketHit(Number(fSh), actual, isUs)) shadowHits++;
+      }
+      const modelsRaw = mkt.model_means_raw || {};
+      for (const [mname, mval] of Object.entries(modelsRaw)) {
+        if (mval != null) {
+          if (!submodelErrs[mname]) submodelErrs[mname] = [];
+          submodelErrs[mname].push(Math.abs(Number(mval) - actual));
+        }
+      }
+    }
+
+    const rawShadowMae =
+      shadowErrs.length >= 2 ? Number((shadowErrs.reduce((a, b) => a + b, 0) / shadowErrs.length).toFixed(2)) : null;
+    const calibratedMae =
+      calErrs.length >= 2 ? Number((calErrs.reduce((a, b) => a + b, 0) / calErrs.length).toFixed(2)) : null;
+    const rawShadowHitPct =
+      shadowErrs.length >= 2 ? Number(((shadowHits / shadowErrs.length) * 100).toFixed(1)) : null;
+    const calibratedHitPct =
+      calErrs.length >= 2 ? Number(((calHits / calErrs.length) * 100).toFixed(1)) : null;
+
+    const submodelMaes: Record<string, number> = {};
+    const submodelRmses: Record<string, number> = {};
+    const submodelWeights: Record<string, number> = {};
+    let bestSubmodel: string | null = null;
+    let worstSubmodel: string | null = null;
+    let bestMae = 999.0;
+    let worstMae = -1.0;
+
+    for (const [mname, errs] of Object.entries(submodelErrs)) {
+      if (errs.length >= 2) {
+        const nE = errs.length;
+        const ewW = errs.map((_, idx) => Math.exp(-0.1 * (nE - 1 - idx)));
+        const wTot = ewW.reduce((a, b) => a + b, 0) || 1.0;
+        const mMae = Number((errs.reduce((s, e, i) => s + e * ewW[i], 0) / wTot).toFixed(2));
+        const mRmse = Number(Math.sqrt(errs.reduce((s, e, i) => s + e * e * ewW[i], 0) / wTot).toFixed(2));
+        submodelMaes[mname] = mMae;
+        submodelRmses[mname] = mRmse;
+        if (mMae < bestMae) {
+          bestMae = mMae;
+          bestSubmodel = mname;
+        }
+        if (mMae > worstMae) {
+          worstMae = mMae;
+          worstSubmodel = mname;
+        }
+      }
+    }
+
+    const rmseVals = Object.values(submodelRmses);
+    if (rmseVals.length > 0) {
+      const minRmse = Math.max(0.25, Math.min(...rmseVals));
+      const rawW: Record<string, number> = {};
+      for (const [mname, v] of Object.entries(submodelRmses)) {
+        if (mtype === 'max' && mname === 'gem' && GEM_PRUNED_CITIES.has(slug)) {
+          rawW[mname] = 0;
+          continue;
+        }
+        const ratio = v / minRmse;
+        const penalty = ratio > 1.65 ? 0.04 : ratio > 1.35 ? 0.2 : ratio > 1.18 ? 0.55 : 1.0;
+        rawW[mname] = (1.0 / (v * v + 0.12)) * penalty;
+      }
+      const invSum = Object.values(rawW).reduce((a, b) => a + b, 0) || 1.0;
+      for (const [mname, rw] of Object.entries(rawW)) {
+        submodelWeights[mname] = Number((rw / invSum).toFixed(3));
+      }
+    }
+
+    const signFlip = Boolean(
+      oldBias != null && Math.abs(oldBias) >= 0.45 && Math.abs(rBias) >= 0.45 && oldBias * rBias < 0,
+    );
+
+    let gateDecision: CityFormProfile['gate_decision'] = 'use_calibrated';
+    let gateReason = 'کالیبراسیون فعلی دقیق و سودده است';
+    if (GEO_UPGRADED_CITIES.has(slug) && mtype === 'max') {
+      gateDecision = 'use_calibrated';
+      gateReason = 'کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است';
+    } else if (
+      !GEO_UPGRADED_CITIES.has(slug) &&
+      rawShadowMae != null &&
+      calibratedMae != null &&
+      calibratedMae > rawShadowMae + 0.15 &&
+      Math.abs(rBias) < 0.35
+    ) {
+      gateDecision = 'revert_to_shadow';
+      gateReason = `گیت سود-محور: مدل خام (MAE=${rawShadowMae}°) دقیق‌تر از کالیبره (${calibratedMae}°) بود → بازگشت خودکار به خام`;
+    } else if (signFlip) {
+      gateDecision = 'sign_flip_damped';
+      gateReason = `چرخش فصل شناسایی شد (بایاس قدیم ${oldBias! >= 0 ? '+' : ''}${oldBias!.toFixed(2)}° در برابر جدید ${rBias >= 0 ? '+' : ''}${rBias.toFixed(2)}°) → تعدیل بایاس قدیمی`;
+    } else if (bestSubmodel && bestMae + 0.2 < rMae) {
+      gateDecision = 'smart_submodel_blend';
+      gateReason = `وزن‌دهی هوشمند زیرمدل‌ها (برترین مدل اخیر: ${bestSubmodel.toUpperCase()} با خطای ${bestMae}°)`;
+    }
+
+    let formStatus: CityFormProfile['form_status'];
+    let formLabel: string;
+    if (recentHitPct >= 58 || (recentHitPct >= 48 && rMae <= (isUs ? 1.15 : 0.58))) {
+      formStatus = 'hot';
+      formLabel = `🔥 روی فرم (${recentHitPct}%)`;
+    } else if (hitDelta != null && hitDelta <= -20) {
+      formStatus = 'cold_drop';
+      formLabel = `⚠️ افت اخیر (${recentHitPct}% vs ${oldHitPct}% قدیم)`;
+    } else if (recentHitPct >= 42) {
+      formStatus = 'stable';
+      formLabel = `✅ باثبات (${recentHitPct}%)`;
+    } else {
+      formStatus = 'weak';
+      formLabel = `❄️ ضعیف (${recentHitPct}%)`;
+    }
+
+    profiles.set(gk, {
+      city: slug,
+      city_name: getCityName(slug),
+      market_type: mtype,
+      unit,
+      is_us: isUs,
+      recent_n: recentNEff,
+      recent_hit_pct: recentHitPct,
+      recent_within1_pct: recentW1Pct,
+      recent_mae: Number(rMae.toFixed(2)),
+      recent_bias: Number(rBias.toFixed(2)),
+      old_n: oldNEff,
+      old_hit_pct: oldHitPct,
+      old_mae: oldMae,
+      old_bias: oldBias,
+      hit_delta_pct: hitDelta,
+      form_status: formStatus,
+      form_label: formLabel,
+      raw_shadow_mae: rawShadowMae,
+      calibrated_mae: calibratedMae,
+      raw_shadow_hit_pct: rawShadowHitPct,
+      calibrated_hit_pct: calibratedHitPct,
+      gate_decision: gateDecision,
+      gate_reason: gateReason,
+      sign_flip_detected: signFlip,
+      best_submodel: bestSubmodel,
+      worst_submodel: worstSubmodel,
+      submodel_maes: submodelMaes,
+      submodel_weights: submodelWeights,
+    });
+  }
+
+  return profiles;
+}
+
+export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProfile | null): MarketRecord {
+  const enriched: MarketRecord = {
+    ...m,
+    city_form: profile,
+    full_distribution: (m.full_distribution || []).map((b) => ({ ...b })),
+  };
+
+  const fCal = enriched.forecast_mean;
+  const fSh = enriched.forecast_mean_shadow;
+  const modelsRaw = enriched.model_means_raw || {};
+  const unit = enriched.unit || 'C';
+  const baseSigma = Number(enriched.sigma || (unit === 'F' ? 1.8 : 1.2));
+  const citySlug = enriched.city || '';
+  const isMinMkt = enriched.market_type === 'min';
+  const isTargetCity = (GEO_UPGRADED_CITIES.has(citySlug) && !isMinMkt) || isMinMkt;
+
+  let smartMean: number | null = fCal != null ? Number(fCal) : null;
+
+  const bmaWeights = profile?.submodel_weights || {};
+  const validModels: Record<string, number> = {};
+  for (const [mk, mv] of Object.entries(modelsRaw)) {
+    if (mv != null && !(!isMinMkt && GEM_PRUNED_CITIES.has(citySlug) && mk === 'gem')) {
+      validModels[mk] = Number(mv);
+    }
+  }
+
+  if ('gem' in validModels && Object.keys(validModels).length >= 3) {
+    const others = Object.entries(validModels)
+      .filter(([k]) => k !== 'gem')
+      .map(([, v]) => v)
+      .sort((a, b) => a - b);
+    const mid = Math.floor(others.length / 2);
+    const medOther = others.length % 2 === 1 ? others[mid] : 0.5 * (others[mid - 1] + others[mid]);
+    const outlierThresh = unit.toUpperCase() === 'F' ? 2.7 : 1.5;
+    if (Math.abs(validModels.gem - medOther) > outlierThresh) {
+      delete validModels.gem;
+    }
+  }
+
+  let modelSpread = enriched.model_spread ?? null;
+  const validEntries = Object.entries(validModels);
+  if (validEntries.length > 0) {
+    let wSum = 0;
+    let vSum = 0;
+    for (const [mk, mv] of validEntries) {
+      const w = Number(bmaWeights[mk] ?? 1.0 / validEntries.length);
+      if (w <= 0) continue;
+      vSum += mv * w;
+      wSum += w;
+    }
+    if (wSum > 0) {
+      const bmaMean = vSum / wSum;
+      if (modelSpread == null && validEntries.length >= 2) {
+        let varS = 0;
+        for (const [mk, mv] of validEntries) {
+          const w = Number(bmaWeights[mk] ?? 0);
+          if (w > 0) varS += (w / wSum) * (mv - bmaMean) * (mv - bmaMean);
+        }
+        modelSpread = Number(Math.sqrt(Math.max(0, varS)).toFixed(3));
+      }
+    }
+  }
+  enriched.model_spread = modelSpread;
+
+  if (profile && fCal != null) {
+    const gd = profile.gate_decision;
+    if (isTargetCity) {
+      smartMean = Number(Number(fCal).toFixed(2));
+    } else if (gd === 'revert_to_shadow' && fSh != null) {
+      smartMean = Number(Number(fSh).toFixed(2));
+    } else if (gd === 'sign_flip_damped' && fSh != null) {
+      smartMean = Number((0.5 * Number(fCal) + 0.5 * Number(fSh)).toFixed(2));
+    } else {
+      smartMean = Number(Number(fCal).toFixed(2));
+    }
+  }
+
+  const sigma = baseSigma;
+  enriched.smart_forecast_mean = smartMean;
+  enriched.smart_sigma = sigma;
+
+  const obsBound = enriched.observed_intraday_temp;
+  const compSigma = Math.max(unit === 'C' ? 0.55 : 0.95, sigma * 0.78);
+  const rawConsensus =
+    validEntries.length > 0 ? validEntries.reduce((s, [, v]) => s + v, 0) / validEntries.length : null;
+  const calShift = smartMean != null && rawConsensus != null ? smartMean - rawConsensus : 0;
+
+  const fullDist = enriched.full_distribution || [];
+  if (fullDist.length > 0 && smartMean != null) {
+    const rawProbs: number[] = [];
+    const eliminatedFlags: boolean[] = [];
+
+    for (const b of fullDist) {
+      const rng = b.range || [-999, 999];
+      const [low, high] = rng;
+      let alreadyElim = Boolean(b.intraday_eliminated);
+      if (!alreadyElim && obsBound != null) {
+        const obVal = Number(obsBound);
+        if (!Number.isNaN(obVal)) {
+          if (!isMinMkt && high < 998 && high + 0.49 < obVal) alreadyElim = true;
+          else if (isMinMkt && low > -998 && low - 0.49 > obVal) alreadyElim = true;
+        }
+      }
+
+      if (alreadyElim) {
+        eliminatedFlags.push(true);
+        rawProbs.push(0);
+        continue;
+      }
+
+      eliminatedFlags.push(false);
+      const cHigh = high >= 998 ? 1.0 : studentTCdf5((high + 0.5 - smartMean) / sigma);
+      const cLow = low <= -998 ? 0.0 : studentTCdf5((low - 0.5 - smartMean) / sigma);
+      const pCons = Math.max(0.0005, cHigh - cLow);
+
+      const bimodalThresh = unit === 'F' ? 2.2 : 1.25;
+      let pFinal = pCons;
+      if (validEntries.length >= 2 && (modelSpread || 0) >= bimodalThresh) {
+        let pMixSub = 0;
+        let wTot = 0;
+        for (const [mk, mv] of validEntries) {
+          const w = Number(bmaWeights[mk] ?? 1.0 / validEntries.length);
+          const mLoc = mv + calShift;
+          const chM = high >= 998 ? 1.0 : studentTCdf5((high + 0.5 - mLoc) / compSigma);
+          const clM = low <= -998 ? 0.0 : studentTCdf5((low - 0.5 - mLoc) / compSigma);
+          pMixSub += w * Math.max(0.0005, chM - clM);
+          wTot += w;
+        }
+        if (wTot > 0) {
+          pMixSub /= wTot;
+          pFinal = 0.78 * pCons + 0.22 * pMixSub;
+        }
+      }
+      rawProbs.push(Math.max(0.0005, pFinal));
+    }
+
+    const pSum = rawProbs.reduce((a, b) => a + b, 0);
+    let bestId: string | null = null;
+    let bestBelief = -1;
+
+    for (let idx = 0; idx < fullDist.length; idx++) {
+      const b = fullDist[idx];
+      const isElim = eliminatedFlags[idx];
+      b.intraday_eliminated = isElim;
+      const smp = isElim
+        ? 0
+        : pSum > 0
+          ? Number((rawProbs[idx] / pSum).toFixed(4))
+          : Number(Number(b.model_prob || 0).toFixed(4));
+
+      const yp = Number(b.yes_price ?? b.ask ?? 0.001);
+      let spread = b.bid_ask_spread ?? null;
+      if (spread == null && b.best_bid != null && b.best_ask != null) {
+        spread = Number(Math.max(0, Number(b.best_ask) - Number(b.best_bid)).toFixed(4));
+      }
+      b.bid_ask_spread = spread || 0;
+
+      let effAsk = Number(b.effective_ask ?? yp);
+      if (spread && spread > 0.03 && effAsk <= yp) {
+        effAsk = Math.min(0.99, Number((yp + 0.35 * (spread - 0.03)).toFixed(4)));
+      }
+
+      let sbp: number;
+      let sev: number | null;
+      let swingEdge: number;
+      let swingUpsidePct: number;
+      if (isElim) {
+        sbp = 0;
+        sev = -1;
+        swingEdge = Number((-yp).toFixed(4));
+        swingUpsidePct = -100;
+      } else {
+        sbp = Number((0.5 * smp + 0.5 * yp).toFixed(4));
+        sev = effAsk > 0.001 ? Number(((sbp - effAsk) / effAsk).toFixed(4)) : (b.ev ?? null);
+        swingEdge = Number((smp - yp).toFixed(4));
+        swingUpsidePct = yp >= 0.01 ? Number(((swingEdge / yp) * 100).toFixed(1)) : 0;
+      }
+
+      b.smart_model_prob = smp;
+      b.smart_belief_prob = sbp;
+      b.smart_ev = sev;
+      b.swing_edge = swingEdge;
+      b.swing_upside_pct = swingUpsidePct;
+
+      if (!isElim && sbp > bestBelief) {
+        bestBelief = sbp;
+        bestId = String(b.market_id);
+      }
+    }
+
+    enriched.smart_main_market_id = bestId;
+    for (const b of fullDist) {
+      b.is_smart_main = String(b.market_id) === bestId;
+    }
+  }
+
+  return enriched;
+}
