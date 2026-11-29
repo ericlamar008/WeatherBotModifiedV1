@@ -21,7 +21,9 @@ import {
   type PositionRecord,
 } from './autoExitEngine';
 import {
+  buildCityFormProfiles,
   calcCentConsistentPct,
+  computeDebiasedBmaForecast,
   enrichMarketWithSmartGate,
   isExactBucketHit,
   isWithinOneBucketHit,
@@ -30,6 +32,13 @@ import {
   studentTCdf5,
   type MarketRecord,
 } from './calibrationEngine';
+import {
+  computeIntradayMetarNowcast,
+  computeRobustConsensus,
+  getMetarIcaoStation,
+  resolveEffectiveCalibrationBias,
+  selectRegionalNwpModels,
+} from './intradayNowcast';
 import {
   computeOrderbookMetrics,
   isValidClobTokenId,
@@ -601,4 +610,219 @@ describe('Bug-fix regressions (Profit Ratchet & Daily Report)', () => {
     assert.ok(!emptyDayReport.includes('2026-11-25'), 'must never repeat stale past date');
   });
 });
+
+describe('Accuracy Upgrade & Intraday METAR Nowcast Engine', () => {
+  it('selects regional high-resolution NWP models for Europe/Med and East/SE Asia', () => {
+    const tlv = selectRegionalNwpModels('tel-aviv').map((m) => m.key);
+    assert.ok(tlv.includes('ecmwf') && tlv.includes('gfs') && tlv.includes('icon') && tlv.includes('meteofrance'));
+    assert.ok(!tlv.includes('jma'));
+
+    const kl = selectRegionalNwpModels('kuala-lumpur').map((m) => m.key);
+    assert.ok(kl.includes('icon') && kl.includes('jma'));
+    assert.ok(!kl.includes('meteofrance'));
+
+    const chi = selectRegionalNwpModels('chicago').map((m) => m.key);
+    assert.deepEqual(chi, ['ecmwf', 'gfs', 'icon', 'gem']);
+  });
+
+  it('maps Hong Kong HKO to VHHH ICAO station for live METAR', () => {
+    assert.equal(getMetarIcaoStation('HKO'), 'VHHH');
+    assert.equal(getMetarIcaoStation('LLBG'), 'LLBG');
+    assert.equal(getMetarIcaoStation('OEJN'), 'OEJN');
+    assert.equal(getMetarIcaoStation(''), null);
+    assert.equal(getMetarIcaoStation('INVALID_CODE'), null);
+  });
+
+  it('prunes GEM on GEM_PRUNED_CITIES max markets and rejects extreme single-model outliers', () => {
+    // Tel Aviv max: GEM (29.0) must be excluded before averaging
+    const tlv = computeRobustConsensus(
+      { ecmwf: 24.0, gfs: 24.4, icon: 24.2, gem: 29.0 },
+      'tel-aviv',
+      'C',
+      false,
+    );
+    assert.ok(!('gem' in tlv.usedModels));
+    assert.ok(tlv.prunedModels.includes('gem:gem_pruned'));
+    assert.ok(tlv.mean != null && Math.abs(tlv.mean - 24.2) < 0.05);
+
+    // Chicago max: GEM is kept when reasonable, but a wild outlier (> 2.7F from median) is pruned
+    const chi = computeRobustConsensus(
+      { ecmwf: 50.0, gfs: 50.4, icon: 50.2, gem: 56.5 },
+      'chicago',
+      'F',
+      false,
+    );
+    assert.ok(!('gem' in chi.usedModels));
+    assert.ok(chi.prunedModels.includes('gem:outlier'));
+    assert.ok(chi.mean != null && Math.abs(chi.mean - 50.2) < 0.05);
+  });
+
+  it('keeps intraday METAR nowcast strictly NO-OP on D1/D2 and assimilates safely on D0', () => {
+    // Future day (D1/D2): strictly NO-OP
+    const future = computeIntradayMetarNowcast({
+      forecastMean: 25.0,
+      baseSigma: 1.0,
+      unit: 'C',
+      marketType: 'max',
+      isLocalToday: false,
+      localHourDecimal: 14.0,
+      observedIntradayExtreme: 27.0,
+      observedLatestTemp: 27.0,
+      nwpExpectedCurrentHourTemp: 24.0,
+    });
+    assert.equal(future.active, false);
+    assert.equal(future.adjustedMean, 25.0);
+    assert.equal(future.adjustedSigma, 1.0);
+
+    // Local today at 13:00: METAR is +2.0C warmer than NWP expected -> shifts mean up safely (capped <= +1.5C)
+    const warmDay = computeIntradayMetarNowcast({
+      forecastMean: 25.0,
+      baseSigma: 1.0,
+      unit: 'C',
+      marketType: 'max',
+      isLocalToday: true,
+      localHourDecimal: 13.0,
+      observedIntradayExtreme: 25.5,
+      observedLatestTemp: 25.5,
+      nwpExpectedCurrentHourTemp: 23.5,
+    });
+    assert.equal(warmDay.active, true);
+    assert.ok(warmDay.adjustedMean > 25.5 && warmDay.adjustedMean <= 26.5);
+    assert.ok(warmDay.reason && warmDay.reason.includes('METAR'));
+
+    // Physical monotonicity: observed max (27.2C) already exceeds forecast (25.0C) -> mean >= 27.2C
+    const crossed = computeIntradayMetarNowcast({
+      forecastMean: 25.0,
+      baseSigma: 1.0,
+      unit: 'C',
+      marketType: 'max',
+      isLocalToday: true,
+      localHourDecimal: 15.0,
+      observedIntradayExtreme: 27.2,
+    });
+    assert.ok(crossed.adjustedMean >= 27.2);
+    assert.ok(crossed.adjustedSigma < 1.0 && crossed.adjustedSigma >= 0.42);
+
+    // Late afternoon (18:00) close to forecast: tightens sigma safely above floor
+    const late = computeIntradayMetarNowcast({
+      forecastMean: 25.4,
+      baseSigma: 0.9,
+      unit: 'C',
+      marketType: 'max',
+      isLocalToday: true,
+      localHourDecimal: 18.0,
+      observedIntradayExtreme: 25.0,
+    });
+    assert.ok(late.adjustedMean >= 25.0 && late.adjustedMean < 25.4);
+    assert.ok(late.adjustedSigma >= 0.42 && late.adjustedSigma < 0.9);
+  });
+
+  it('enforces Do-No-Harm Rescue BMA: rescues weak city when validated, never touches strong city (>=50%)', () => {
+    const mkts: MarketRecord[] = [];
+    const csvRows: string[][] = [];
+
+    // 1. Weak city (tel-aviv): champion forecast_mean is off by +1.4C (0% hit), while ECMWF has consistent -1.0C bias and 0 variance
+    for (let i = 1; i <= 20; i++) {
+      const day = `2026-10-${String(i).padStart(2, '0')}`;
+      const actual = 24 + (i % 3);
+      const ecmwf = actual - 1.0; // constant bias -> perfect after debiasing!
+      const gfs = actual + (i % 2 === 0 ? 1.8 : -1.8); // noisy
+      const fCal = actual + 1.4; // weak champion (0% exact hit)
+      mkts.push({
+        city: 'tel-aviv',
+        city_name: 'تل‌آویو',
+        date: day,
+        unit: '°C',
+        status: 'resolved',
+        market_type: 'max',
+        forecast_mean: fCal,
+        forecast_mean_shadow: fCal,
+        actual_temp: actual,
+        model_means_raw: { ecmwf, gfs, gem: actual + 3.0 },
+      });
+      csvRows.push(['تل‌آویو', day, 'بیشینه', '0', String(fCal), '0.8', String(actual), '1.4', '0']);
+    }
+
+    // 2. Strong city (chicago): champion forecast_mean is accurate (100% hit, 0.2F error)
+    for (let i = 1; i <= 20; i++) {
+      const day = `2026-10-${String(i).padStart(2, '0')}`;
+      const actual = 60 + (i % 4);
+      const fCal = actual + 0.2; // 100% exact hit
+      mkts.push({
+        city: 'chicago',
+        city_name: 'شیکاگو',
+        date: day,
+        unit: '°F',
+        status: 'resolved',
+        market_type: 'max',
+        forecast_mean: fCal,
+        forecast_mean_shadow: fCal,
+        actual_temp: actual,
+        model_means_raw: { ecmwf: actual, gfs: actual + 0.1 },
+      });
+      csvRows.push(['شیکاگو', day, 'بیشینه', '0', String(fCal), '1.0', String(actual), '0.2', '1']);
+    }
+
+    const profiles = buildCityFormProfiles(mkts, csvRows, {});
+    const tlvProf = profiles.get('tel-aviv|max')!;
+    const chiProf = profiles.get('chicago|max')!;
+
+    assert.equal(tlvProf.bma_rescue_active, true, 'weak city with validated BMA gain must activate BMA rescue');
+    assert.equal(tlvProf.gate_decision, 'smart_submodel_blend');
+    assert.equal(chiProf.bma_rescue_active, false, 'strong city >=50% hit must NEVER be touched by BMA rescue');
+    assert.equal(chiProf.gate_decision, 'use_calibrated');
+
+    // Verify debiased BMA forecast corrects Tel Aviv toward actual (~25C) instead of weak champion (26.4C)
+    const bmaPred = computeDebiasedBmaForecast(
+      { ecmwf: 24.0, gfs: 26.8, gem: 29.0 },
+      tlvProf.submodel_biases,
+      tlvProf.submodel_weights,
+      'tel-aviv',
+      'C',
+      false,
+    );
+    assert.ok(bmaPred != null && Math.abs(bmaPred - 25.0) < 0.6, `expected ~25.0, got ${bmaPred}`);
+
+    // Verify enrichMarketWithSmartGate actually applies the BMA rescue blend on open Tel Aviv D1 market
+    const openTlv: MarketRecord = {
+      city: 'tel-aviv',
+      date: '2026-12-05',
+      unit: '°C',
+      status: 'open',
+      market_type: 'max',
+      forecast_mean: 26.4,
+      forecast_mean_shadow: 26.4,
+      sigma: 0.9,
+      model_means_raw: { ecmwf: 24.0, gfs: 26.8, gem: 29.0 },
+      full_distribution: [
+        { market_id: 'b25', range: [25, 25], yes_price: 0.35 },
+        { market_id: 'b26', range: [26, 26], yes_price: 0.4 },
+      ],
+    };
+    const enrichedTlv = enrichMarketWithSmartGate(openTlv, tlvProf);
+    assert.ok(
+      enrichedTlv.smart_forecast_mean != null && enrichedTlv.smart_forecast_mean < 25.8,
+      `expected BMA rescue to pull 26.4 down toward 25.0, got ${enrichedTlv.smart_forecast_mean}`,
+    );
+  });
+
+  it('resolves calibration bias safely: respects revert_to_shadow and shrinks active bias toward base_bias_raw', () => {
+    // Chicago revert_to_shadow: uses base_bias_raw (+0.508), NOT overcorrected live bias (+2.424)
+    assert.equal(
+      resolveEffectiveCalibrationBias({ bias: 2.424, base_bias_raw: 0.508, gate_status: 'revert_to_shadow' }),
+      0.508,
+    );
+    // Active Dallas: blends 50/50 between bias (1.747) and base_bias_raw (0.404) -> 1.076
+    assert.equal(
+      resolveEffectiveCalibrationBias({ bias: 1.747, base_bias_raw: 0.404, gate_status: 'use_calibrated' }),
+      1.076,
+    );
+    // Unfrozen auto-gated Tel Aviv: preserves validated bias directly
+    assert.equal(
+      resolveEffectiveCalibrationBias({ bias: 0.21, base_bias_raw: -0.932, source: 'smart_gated_14d_auto' }),
+      0.21,
+    );
+  });
+});
+
 

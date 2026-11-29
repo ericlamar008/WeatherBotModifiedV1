@@ -1,4 +1,8 @@
 import {
+  computeIntradayMetarNowcast,
+  getLocalDateAndHour,
+} from './intradayNowcast';
+import {
   GEM_PRUNED_CITIES,
   GEO_UPGRADED_CITIES,
   LOCATIONS,
@@ -61,6 +65,10 @@ export interface CityFormProfile {
   worst_submodel: string | null;
   submodel_maes: Record<string, number>;
   submodel_weights: Record<string, number>;
+  submodel_biases: Record<string, number>;
+  bma_rescue_active: boolean;
+  bma_val_mae: number | null;
+  cal_val_mae: number | null;
 }
 
 export interface DistributionBucket {
@@ -117,6 +125,11 @@ export interface MarketRecord {
   model_means_raw?: Record<string, number | null>;
   model_spread?: number | null;
   observed_intraday_temp?: number | null;
+  metar_latest_temp?: number | null;
+  nwp_expected_hour_temp?: number | null;
+  intraday_nowcast_shift?: number | null;
+  intraday_sigma_factor?: number | null;
+  intraday_nowcast_reason?: string | null;
   resolve_source_info?: Record<string, unknown>;
   full_distribution?: DistributionBucket[];
   committed_allocation?: Array<{ role?: string; market_id?: string | number }> | null;
@@ -126,6 +139,58 @@ export interface MarketRecord {
   smart_sigma?: number;
   smart_main_market_id?: string | null;
   diurnal_warning?: string | null;
+}
+
+/**
+ * Pure helper: computes a per-model debiased inverse-variance BMA forecast from
+ * raw submodel means + per-submodel EWMA biases + inverse-variance weights.
+ */
+export function computeDebiasedBmaForecast(
+  modelMeansRaw: Record<string, number | null | undefined>,
+  submodelBiases: Record<string, number>,
+  submodelWeights: Record<string, number>,
+  citySlug: string,
+  unit: 'C' | 'F',
+  isMin: boolean,
+): number | null {
+  const validModels: Record<string, number> = {};
+  for (const [mk, mv] of Object.entries(modelMeansRaw || {})) {
+    if (mv == null || !Number.isFinite(Number(mv))) continue;
+    if (!isMin && mk === 'gem' && GEM_PRUNED_CITIES.has(citySlug)) continue;
+    validModels[mk] = Number(mv);
+  }
+
+  const keys = Object.keys(validModels);
+  if (keys.length === 0) return null;
+
+  // Prune wild single-model outliers (> 1.5C / > 2.7F from median of others)
+  if (keys.length >= 3) {
+    const outlierThresh = unit === 'F' ? 2.7 : 1.5;
+    for (const k of keys) {
+      const others = keys
+        .filter((o) => o !== k)
+        .map((o) => validModels[o])
+        .sort((a, b) => a - b);
+      const mid = Math.floor(others.length / 2);
+      const medOther = others.length % 2 === 1 ? others[mid] : 0.5 * (others[mid - 1] + others[mid]);
+      if (Math.abs(validModels[k] - medOther) > outlierThresh && Object.keys(validModels).length > 2) {
+        delete validModels[k];
+      }
+    }
+  }
+
+  let num = 0;
+  let den = 0;
+  const maxBiasCap = unit === 'F' ? 3.5 : 2.0;
+  for (const [mk, mv] of Object.entries(validModels)) {
+    const w = Number(submodelWeights[mk] ?? 0);
+    if (!Number.isFinite(w) || w <= 0) continue;
+    const rawBias = Number(submodelBiases[mk] ?? 0);
+    const clampedBias = Math.max(-maxBiasCap, Math.min(maxBiasCap, Number.isFinite(rawBias) ? rawBias : 0));
+    num += w * (mv + clampedBias);
+    den += w;
+  }
+  return den > 0 ? Number((num / den).toFixed(2)) : null;
 }
 
 export function roundHalfUp(val: number): number {
@@ -377,12 +442,19 @@ export function buildCityFormProfiles(
 
     const hitDelta = oldHitPct != null ? Number((recentHitPct - oldHitPct).toFixed(1)) : null;
 
-    // Shadow & Sub-models
+    // Shadow & Sub-models (also build chronological submodel history for walk-forward Do-No-Harm BMA validation)
     const shadowErrs: number[] = [];
     const calErrs: number[] = [];
     let shadowHits = 0;
     let calHits = 0;
     const submodelErrs: Record<string, number[]> = {};
+    const submodelSignedErrs: Record<string, number[]> = {};
+    const resolvedWithModels: Array<{
+      date: string;
+      actual: number;
+      forecastCal: number;
+      modelsRaw: Record<string, number | null>;
+    }> = [];
 
     for (const r of records) {
       if (r.date < '2026-09-25') continue;
@@ -398,11 +470,23 @@ export function buildCityFormProfiles(
         if (isExactBucketHit(Number(fSh), actual, isUs)) shadowHits++;
       }
       const modelsRaw = mkt.model_means_raw || {};
+      let validModelCount = 0;
       for (const [mname, mval] of Object.entries(modelsRaw)) {
-        if (mval != null) {
+        if (mval != null && Number.isFinite(Number(mval))) {
+          validModelCount++;
           if (!submodelErrs[mname]) submodelErrs[mname] = [];
+          if (!submodelSignedErrs[mname]) submodelSignedErrs[mname] = [];
           submodelErrs[mname].push(Math.abs(Number(mval) - actual));
+          submodelSignedErrs[mname].push(actual - Number(mval));
         }
+      }
+      if (fCal != null && validModelCount >= 2) {
+        resolvedWithModels.push({
+          date: r.date,
+          actual,
+          forecastCal: Number(fCal),
+          modelsRaw,
+        });
       }
     }
 
@@ -417,6 +501,8 @@ export function buildCityFormProfiles(
 
     const submodelMaes: Record<string, number> = {};
     const submodelRmses: Record<string, number> = {};
+    const submodelBiases: Record<string, number> = {};
+    const submodelDebiasedMses: Record<string, number> = {};
     const submodelWeights: Record<string, number> = {};
     let bestSubmodel: string | null = null;
     let worstSubmodel: string | null = null;
@@ -425,13 +511,26 @@ export function buildCityFormProfiles(
 
     for (const [mname, errs] of Object.entries(submodelErrs)) {
       if (errs.length >= 2) {
-        const nE = errs.length;
-        const ewW = errs.map((_, idx) => Math.exp(-0.1 * (nE - 1 - idx)));
+        const recentErrs = errs.slice(-21);
+        const recentSigned = (submodelSignedErrs[mname] || []).slice(-21);
+        const nE = recentErrs.length;
+        const ewW = recentErrs.map((_, idx) => Math.exp(-0.1 * (nE - 1 - idx)));
         const wTot = ewW.reduce((a, b) => a + b, 0) || 1.0;
-        const mMae = Number((errs.reduce((s, e, i) => s + e * ewW[i], 0) / wTot).toFixed(2));
-        const mRmse = Number(Math.sqrt(errs.reduce((s, e, i) => s + e * e * ewW[i], 0) / wTot).toFixed(2));
+        const mMae = Number((recentErrs.reduce((s, e, i) => s + e * ewW[i], 0) / wTot).toFixed(2));
+        const mRmse = Number(Math.sqrt(recentErrs.reduce((s, e, i) => s + e * e * ewW[i], 0) / wTot).toFixed(2));
+        const mBias =
+          recentSigned.length === nE
+            ? Number((recentSigned.reduce((s, e, i) => s + e * ewW[i], 0) / wTot).toFixed(3))
+            : 0;
+        const mDebiasedMse =
+          recentSigned.length === nE
+            ? recentSigned.reduce((s, e, i) => s + (e - mBias) * (e - mBias) * ewW[i], 0) / wTot
+            : mRmse * mRmse;
+
         submodelMaes[mname] = mMae;
         submodelRmses[mname] = mRmse;
+        submodelBiases[mname] = mBias;
+        submodelDebiasedMses[mname] = mDebiasedMse;
         if (mMae < bestMae) {
           bestMae = mMae;
           bestSubmodel = mname;
@@ -443,22 +542,86 @@ export function buildCityFormProfiles(
       }
     }
 
-    const rmseVals = Object.values(submodelRmses);
-    if (rmseVals.length > 0) {
-      const minRmse = Math.max(0.25, Math.min(...rmseVals));
+    const mseVals = Object.values(submodelDebiasedMses);
+    if (mseVals.length > 0) {
+      const minRmse = Math.max(0.25, Math.sqrt(Math.min(...mseVals)));
+      const varFloor = isUs ? 0.25 : 0.1;
       const rawW: Record<string, number> = {};
-      for (const [mname, v] of Object.entries(submodelRmses)) {
+      for (const [mname, mseVal] of Object.entries(submodelDebiasedMses)) {
         if (mtype === 'max' && mname === 'gem' && GEM_PRUNED_CITIES.has(slug)) {
           rawW[mname] = 0;
           continue;
         }
-        const ratio = v / minRmse;
+        const rmsVal = Math.sqrt(Math.max(0.01, mseVal));
+        const ratio = rmsVal / minRmse;
         const penalty = ratio > 1.65 ? 0.04 : ratio > 1.35 ? 0.2 : ratio > 1.18 ? 0.55 : 1.0;
-        rawW[mname] = (1.0 / (v * v + 0.12)) * penalty;
+        rawW[mname] = (1.0 / (mseVal + varFloor)) * penalty;
       }
       const invSum = Object.values(rawW).reduce((a, b) => a + b, 0) || 1.0;
       for (const [mname, rw] of Object.entries(rawW)) {
         submodelWeights[mname] = Number((rw / invSum).toFixed(3));
+      }
+    }
+
+    // Strict Zero-Lookahead Walk-Forward Champion-Challenger Validation for Do-No-Harm BMA Rescue
+    let bmaRescueActive = false;
+    let bmaValMae: number | null = null;
+    let calValMae: number | null = null;
+    if (resolvedWithModels.length >= 12) {
+      let valCalAbs = 0;
+      let valBmaAbs = 0;
+      let valCalHits = 0;
+      let valBmaHits = 0;
+      let valN = 0;
+      const valStart = Math.max(6, resolvedWithModels.length - 14);
+      const varFloor = isUs ? 0.25 : 0.1;
+
+      for (let j = valStart; j < resolvedWithModels.length; j++) {
+        const cur = resolvedWithModels[j];
+        const past = resolvedWithModels.slice(Math.max(0, j - 21), j);
+        let pNum = 0;
+        let pDen = 0;
+        for (const [mk, mv] of Object.entries(cur.modelsRaw)) {
+          if (mv == null || !Number.isFinite(Number(mv))) continue;
+          if (mtype === 'max' && mk === 'gem' && GEM_PRUNED_CITIES.has(slug)) continue;
+          const mp = past.filter((x) => x.modelsRaw[mk] != null && Number.isFinite(Number(x.modelsRaw[mk])));
+          if (mp.length < 5) continue;
+          let bn = 0;
+          let wt = 0;
+          for (let k = 0; k < mp.length; k++) {
+            const w = Math.exp(-0.1 * (mp.length - 1 - k));
+            bn += w * (mp[k].actual - Number(mp[k].modelsRaw[mk]));
+            wt += w;
+          }
+          const mb = bn / wt;
+          let ms = 0;
+          for (let k = 0; k < mp.length; k++) {
+            const w = Math.exp(-0.1 * (mp.length - 1 - k));
+            const e = mp[k].actual - (Number(mp[k].modelsRaw[mk]) + mb);
+            ms += w * e * e;
+          }
+          const iv = 1.0 / (ms / wt + varFloor);
+          pNum += iv * (Number(mv) + mb);
+          pDen += iv;
+        }
+        if (pDen > 0) {
+          const bmaPred = pNum / pDen;
+          valCalAbs += Math.abs(cur.actual - cur.forecastCal);
+          valBmaAbs += Math.abs(cur.actual - bmaPred);
+          if (isExactBucketHit(cur.forecastCal, cur.actual, isUs)) valCalHits++;
+          if (isExactBucketHit(bmaPred, cur.actual, isUs)) valBmaHits++;
+          valN++;
+        }
+      }
+
+      if (valN >= 7) {
+        calValMae = Number((valCalAbs / valN).toFixed(2));
+        bmaValMae = Number((valBmaAbs / valN).toFixed(2));
+        const champHitRate = valCalHits / valN;
+        // DO-NO-HARM GATE: only rescue when Champion exact hit < 50%, Challenger beats MAE by >= 10%, AND exact hits >= Champion
+        if (champHitRate < 0.5 && bmaValMae <= calValMae * 0.9 && valBmaHits >= valCalHits) {
+          bmaRescueActive = true;
+        }
       }
     }
 
@@ -468,11 +631,11 @@ export function buildCityFormProfiles(
 
     let gateDecision: CityFormProfile['gate_decision'] = 'use_calibrated';
     let gateReason = 'کالیبراسیون فعلی دقیق و سودده است';
-    if (GEO_UPGRADED_CITIES.has(slug) && mtype === 'max') {
-      gateDecision = 'use_calibrated';
-      gateReason = 'کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است';
+    if (bmaRescueActive) {
+      gateDecision = 'smart_submodel_blend';
+      gateReason = `نجات هوشمند BMA (اعتبارسنجی ۱۴ روزه: خطا از ${calValMae}° به ${bmaValMae}° کاهش یافت)`;
     } else if (
-      !GEO_UPGRADED_CITIES.has(slug) &&
+      recentHitPct < 50 &&
       rawShadowMae != null &&
       calibratedMae != null &&
       calibratedMae > rawShadowMae + 0.15 &&
@@ -480,10 +643,13 @@ export function buildCityFormProfiles(
     ) {
       gateDecision = 'revert_to_shadow';
       gateReason = `گیت سود-محور: مدل خام (MAE=${rawShadowMae}°) دقیق‌تر از کالیبره (${calibratedMae}°) بود → بازگشت خودکار به خام`;
-    } else if (signFlip) {
+    } else if (signFlip && recentHitPct < 52) {
       gateDecision = 'sign_flip_damped';
       gateReason = `چرخش فصل شناسایی شد (بایاس قدیم ${oldBias! >= 0 ? '+' : ''}${oldBias!.toFixed(2)}° در برابر جدید ${rBias >= 0 ? '+' : ''}${rBias.toFixed(2)}°) → تعدیل بایاس قدیمی`;
-    } else if (bestSubmodel && bestMae + 0.2 < rMae) {
+    } else if (GEO_UPGRADED_CITIES.has(slug) && mtype === 'max') {
+      gateDecision = 'use_calibrated';
+      gateReason = 'کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است';
+    } else if (bestSubmodel && bestMae + 0.2 < rMae && recentHitPct < 50) {
       gateDecision = 'smart_submodel_blend';
       gateReason = `وزن‌دهی هوشمند زیرمدل‌ها (برترین مدل اخیر: ${bestSubmodel.toUpperCase()} با خطای ${bestMae}°)`;
     }
@@ -533,6 +699,10 @@ export function buildCityFormProfiles(
       worst_submodel: worstSubmodel,
       submodel_maes: submodelMaes,
       submodel_weights: submodelWeights,
+      submodel_biases: submodelBiases,
+      bma_rescue_active: bmaRescueActive,
+      bma_val_mae: bmaValMae,
+      cal_val_mae: calValMae,
     });
   }
 
@@ -549,8 +719,9 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
   const fCal = enriched.forecast_mean;
   const fSh = enriched.forecast_mean_shadow;
   const modelsRaw = enriched.model_means_raw || {};
-  const unit = enriched.unit || 'C';
-  const baseSigma = Number(enriched.sigma || (unit === 'F' ? 1.8 : 1.2));
+  const unitRaw = String(enriched.unit || (US_CITIES.has(enriched.city || '') ? 'F' : 'C'));
+  const unitNorm: 'C' | 'F' = unitRaw.toUpperCase().includes('F') ? 'F' : 'C';
+  const baseSigma = Number(enriched.sigma || (unitNorm === 'F' ? 1.8 : 1.2));
   const citySlug = enriched.city || '';
   const isMinMkt = enriched.market_type === 'min';
   const isTargetCity = (GEO_UPGRADED_CITIES.has(citySlug) && !isMinMkt) || isMinMkt;
@@ -572,7 +743,7 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
       .sort((a, b) => a - b);
     const mid = Math.floor(others.length / 2);
     const medOther = others.length % 2 === 1 ? others[mid] : 0.5 * (others[mid - 1] + others[mid]);
-    const outlierThresh = unit.toUpperCase() === 'F' ? 2.7 : 1.5;
+    const outlierThresh = unitNorm === 'F' ? 2.7 : 1.5;
     if (Math.abs(validModels.gem - medOther) > outlierThresh) {
       delete validModels.gem;
     }
@@ -605,23 +776,64 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
 
   if (profile && fCal != null) {
     const gd = profile.gate_decision;
-    if (isTargetCity) {
-      smartMean = Number(Number(fCal).toFixed(2));
+    if (gd === 'smart_submodel_blend' && profile.bma_rescue_active) {
+      const bmaVal = computeDebiasedBmaForecast(
+        modelsRaw,
+        profile.submodel_biases || {},
+        bmaWeights,
+        citySlug,
+        unitNorm,
+        isMinMkt,
+      );
+      if (bmaVal != null) {
+        smartMean = Number((0.65 * bmaVal + 0.35 * Number(fCal)).toFixed(2));
+      } else {
+        smartMean = Number(Number(fCal).toFixed(2));
+      }
     } else if (gd === 'revert_to_shadow' && fSh != null) {
       smartMean = Number(Number(fSh).toFixed(2));
     } else if (gd === 'sign_flip_damped' && fSh != null) {
       smartMean = Number((0.5 * Number(fCal) + 0.5 * Number(fSh)).toFixed(2));
+    } else if (isTargetCity) {
+      smartMean = Number(Number(fCal).toFixed(2));
     } else {
       smartMean = Number(Number(fCal).toFixed(2));
     }
   }
 
-  const sigma = baseSigma;
+  let sigma = baseSigma;
+  // Physics-based Intraday METAR Diurnal Nowcast Assimilation (D0 only; strictly NO-OP on D1/D2)
+  if (smartMean != null && enriched.status === 'open') {
+    const loc = LOCATIONS[citySlug];
+    if (loc) {
+      const { localDate, localHourDecimal } = getLocalDateAndHour(loc.tz);
+      const isLocalToday = enriched.date === localDate;
+      if (isLocalToday && (enriched.observed_intraday_temp != null || enriched.metar_latest_temp != null)) {
+        const nowcast = computeIntradayMetarNowcast({
+          forecastMean: smartMean,
+          baseSigma: sigma,
+          unit: unitNorm,
+          marketType: isMinMkt ? 'min' : 'max',
+          isLocalToday: true,
+          localHourDecimal,
+          observedIntradayExtreme: enriched.observed_intraday_temp ?? null,
+          observedLatestTemp: enriched.metar_latest_temp ?? null,
+          nwpExpectedCurrentHourTemp: enriched.nwp_expected_hour_temp ?? null,
+        });
+        smartMean = nowcast.adjustedMean;
+        sigma = nowcast.adjustedSigma;
+        enriched.intraday_nowcast_shift = nowcast.shift;
+        enriched.intraday_sigma_factor = nowcast.sigmaFactor;
+        enriched.intraday_nowcast_reason = nowcast.reason;
+      }
+    }
+  }
+
   enriched.smart_forecast_mean = smartMean;
   enriched.smart_sigma = sigma;
 
   const obsBound = enriched.observed_intraday_temp;
-  const compSigma = Math.max(unit === 'C' ? 0.55 : 0.95, sigma * 0.78);
+  const compSigma = Math.max(unitNorm === 'C' ? 0.55 : 0.95, sigma * 0.78);
   const rawConsensus =
     validEntries.length > 0 ? validEntries.reduce((s, [, v]) => s + v, 0) / validEntries.length : null;
   const calShift = smartMean != null && rawConsensus != null ? smartMean - rawConsensus : 0;
@@ -654,7 +866,7 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
       const cLow = low <= -998 ? 0.0 : studentTCdf5((low - 0.5 - smartMean) / sigma);
       const pCons = Math.max(0.0005, cHigh - cLow);
 
-      const bimodalThresh = unit === 'F' ? 2.2 : 1.25;
+      const bimodalThresh = unitNorm === 'F' ? 2.2 : 1.25;
       let pFinal = pCons;
       if (validEntries.length >= 2 && (modelSpread || 0) >= bimodalThresh) {
         let pMixSub = 0;

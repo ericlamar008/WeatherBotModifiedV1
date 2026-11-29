@@ -99,17 +99,18 @@ function formatEvCell(v: number | null | undefined): string {
   return ecss ? `<span class="${ecss}">${esign}${ep.toFixed(1)}%</span>` : `${ep.toFixed(1)}%`;
 }
 
-function gateBadgeHtml(gd: CityFormProfile['gate_decision']): string {
+function gateBadgeHtml(gd: CityFormProfile['gate_decision'], reason?: string): string {
+  const titleAttr = reason ? ` title="${escapeHtml(reason)}"` : '';
   if (gd === 'revert_to_shadow') {
-    return '<span class="gate-badge">🛡️ سوئیچ به مدل Shadow (حذف اورکورکشن)</span>';
+    return `<span class="gate-badge"${titleAttr}>🛡️ سوئیچ به مدل Shadow (حذف اورکورکشن)</span>`;
   }
   if (gd === 'sign_flip_damped') {
-    return '<span class="gate-badge" style="background:var(--amber-bg);color:var(--amber);border-color:#b4530944">🍂 ترمز تغییر فصل فعال</span>';
+    return `<span class="gate-badge"${titleAttr} style="background:var(--amber-bg);color:var(--amber);border-color:#b4530944">🍂 ترمز تغییر فصل فعال</span>`;
   }
   if (gd === 'smart_submodel_blend') {
-    return '<span class="gate-badge" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ وزن‌دهی هوشمند زیرمدل‌ها</span>';
+    return `<span class="gate-badge"${titleAttr} style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span>`;
   }
-  return '<span class="gate-badge" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span>';
+  return `<span class="gate-badge"${titleAttr} style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span>`;
 }
 
 function healthBadgeHtml(health: SignalHealthAssessment | null | undefined): string {
@@ -379,6 +380,11 @@ function submodelBarHtml(m: MarketRecord): string {
       `<span class="sm-chip" style="background:var(--amber-bg);color:var(--amber);border-color:#b4530955;font-weight:700">🌡️ دمای ثبت‌شده امروز (METAR): ${Number(obsTemp).toFixed(1)}${escapeHtml(unitSym)}</span>`,
     );
   }
+  if (m.intraday_nowcast_reason) {
+    chips.push(
+      `<span class="sm-chip" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44;font-weight:600;direction:rtl">📡 اکنون‌نمایی زنده: ${escapeHtml(m.intraday_nowcast_reason)}</span>`,
+    );
+  }
   if (m.diurnal_warning) {
     chips.push(
       `<span class="sm-chip" style="background:var(--red-bg);color:var(--red);border-color:#dc262655;font-weight:700;direction:rtl">⚠️ ${escapeHtml(m.diurnal_warning)}</span>`,
@@ -600,7 +606,7 @@ function buildGroupSection(
       hitPct = prof.recent_hit_pct;
       formBadge = `<span class="form-badge form-${prof.form_status}">${escapeHtml(prof.form_label)}</span>`;
       if (prof.gate_decision !== 'use_calibrated') {
-        gateBadge = gateBadgeHtml(prof.gate_decision);
+        gateBadge = gateBadgeHtml(prof.gate_decision, prof.gate_reason);
       }
     }
 
@@ -1427,7 +1433,7 @@ tr:hover td{background:rgba(246,248,251,0.65)}
         آخرین به‌روزرسانی: <b class="ltr-inline" style="color:var(--text)">${escapeHtml(lastUpdateStr)}</b> (به وقت ایران)
         <span class="time-note relative-time" data-ts="${escapeHtml(lastScan.iso || '')}" data-kind="${escapeHtml(lastScan.kindLabel)}">${lastScan.iso ? '' : 'بدون سابقهٔ اسکن'}</span>
         <br>
-        مجهز به <b>ردیابی تغییرات اسکن‌های ۶ ساعته نسبت به اسکن ۶ ساعتهٔ قبلی</b> + <b>گیت کالیبراسیون هوشمند ۱۴ روزه</b> (حذف اورکورکشن فصل پاییز، وزن‌دهی زیرمدل‌ها و تصحیح باکت‌های ۲ درجه‌ای آمریکا)
+        مجهز به <b>اسکن‌های ۳ ساعته با مدل‌های منطقه‌ای (ICON / Meteo-France / JMA)</b> + <b>اکنون‌نمایی زنده METAR</b> + <b>گیت کالیبراسیون هوشمند (بدون آسیب به شهرهای قوی)</b>
       </div>
 
       <div class="toolbar">
@@ -2645,7 +2651,7 @@ export function renderStrategyLabPage(store: WeatherDataStore): string {
         `<td class="ltr-inline">${p.recent_mae}°${p.unit}</td>` +
         `<td class="ltr-inline">${p.recent_bias >= 0 ? '+' : ''}${p.recent_bias}°${p.unit}</td>` +
         `<td class="ltr-inline" style="font-size:11.5px">${escapeHtml(weightsStr || '-')}</td>` +
-        `<td>${gateBadgeHtml(p.gate_decision)}</td></tr>`
+        `<td>${gateBadgeHtml(p.gate_decision, p.gate_reason)}</td></tr>`
       );
     })
     .join('');
@@ -2714,7 +2720,7 @@ th{background:var(--surface-2);color:var(--text-dim);font-size:11.5px;font-weigh
       </div>
       <div class="kpi-card">
         <div class="kpi-title">میانگین برآیند هر معامله</div>
-        <div class="kpi-val" style="color:${Number(avgPnl) >= 0 ? 'var(--green)' : 'var(--red)'}">${Number(avgPnl) >= 0 ? '+' : ''}${avgPnl}%</div>
+        <div class="kpi-val ltr-inline" style="color:${Number(avgPnl) >= 0 ? 'var(--green)' : 'var(--red)'}">${Number(avgPnl) >= 0 ? '+' : ''}${avgPnl}%</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-title">حالت فعلی گارد کیفیت سیگنال</div>

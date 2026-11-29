@@ -3,14 +3,25 @@ import path from 'node:path';
 import {
   LOCATIONS,
   MONTHS,
+  US_CITIES,
+  getCitySlugFromName,
   localDayStatus,
   type CityLocation,
 } from '../lib/locations';
 import {
+  isExactBucketHit,
+  parseCsvLine,
   studentTCdf5,
   type DistributionBucket,
   type MarketRecord,
 } from '../lib/calibrationEngine';
+import {
+  computeRobustConsensus,
+  getLocalDateAndHour,
+  getMetarIcaoStation,
+  resolveEffectiveCalibrationBias,
+  selectRegionalNwpModels,
+} from '../lib/intradayNowcast';
 import { fetchLiveOrderbookL2 } from '../lib/clobOrderbookService';
 
 const ROOT_DIR = process.cwd();
@@ -56,6 +67,16 @@ type CalibrationMap = Record<
     bias?: number;
     sigma?: number;
     n?: number;
+    n_live?: number;
+    recent_14d_n?: number;
+    live_mae?: number;
+    live_bias_raw?: number;
+    base_mae?: number;
+    base_bias_raw?: number;
+    gate_status?: string;
+    source?: string;
+    updated_at?: string;
+    [key: string]: unknown;
   }
 >;
 
@@ -166,20 +187,23 @@ function computeBucketProbability(
   return Math.max(0.0001, Math.min(0.9999, prob));
 }
 
+interface MultiModelForecastResult {
+  daily: Record<string, { max: Record<string, number>; min: Record<string, number> }>;
+  /** Consensus hourly temperature expected per "YYYY-MM-DDTHH" local timestamp */
+  hourlyConsensus: Record<string, number>;
+}
+
 async function fetchMultiModelForecast(
   loc: CityLocation,
   dates: string[],
-): Promise<Record<string, { max: Record<string, number>; min: Record<string, number> }>> {
+): Promise<MultiModelForecastResult> {
   const unitParam = loc.unit === 'F' ? 'fahrenheit' : 'celsius';
-  const models = [
-    { key: 'ecmwf', apiModel: 'ecmwf_ifs025' },
-    { key: 'gfs', apiModel: 'gfs_seamless' },
-    { key: 'gem', apiModel: 'gem_seamless' },
-  ];
+  const models = selectRegionalNwpModels(loc.slug);
 
-  const out: Record<string, { max: Record<string, number>; min: Record<string, number> }> = {};
-  for (const d of dates) out[d] = { max: {}, min: {} };
+  const daily: Record<string, { max: Record<string, number>; min: Record<string, number> }> = {};
+  for (const d of dates) daily[d] = { max: {}, min: {} };
 
+  const hourlyBuckets: Record<string, number[]> = {};
   const start = dates[0];
   const end = dates[dates.length - 1];
 
@@ -187,7 +211,7 @@ async function fetchMultiModelForecast(
     models.map(async ({ key, apiModel }) => {
       const url =
         `${OPEN_METEO_FORECAST_URL}?latitude=${loc.lat}&longitude=${loc.lon}` +
-        `&daily=temperature_2m_max,temperature_2m_min&models=${apiModel}` +
+        `&daily=temperature_2m_max,temperature_2m_min&hourly=temperature_2m&models=${apiModel}` +
         `&temperature_unit=${unitParam}&timezone=${encodeURIComponent(loc.tz)}` +
         `&start_date=${start}&end_date=${end}`;
       const data = await fetchJson<{
@@ -196,31 +220,59 @@ async function fetchMultiModelForecast(
           temperature_2m_max?: Array<number | null>;
           temperature_2m_min?: Array<number | null>;
         };
+        hourly?: {
+          time?: string[];
+          temperature_2m?: Array<number | null>;
+        };
       }>(url);
       const times = data?.daily?.time || [];
       const maxArr = data?.daily?.temperature_2m_max || [];
       const minArr = data?.daily?.temperature_2m_min || [];
       for (let i = 0; i < times.length; i++) {
         const dt = times[i];
-        if (!out[dt]) continue;
+        if (!daily[dt]) continue;
         if (maxArr[i] != null && Number.isFinite(Number(maxArr[i]))) {
-          out[dt].max[key] = Number(Number(maxArr[i]).toFixed(2));
+          daily[dt].max[key] = Number(Number(maxArr[i]).toFixed(2));
         }
         if (minArr[i] != null && Number.isFinite(Number(minArr[i]))) {
-          out[dt].min[key] = Number(Number(minArr[i]).toFixed(2));
+          daily[dt].min[key] = Number(Number(minArr[i]).toFixed(2));
         }
+      }
+
+      // Collect today's hourly curve (skip GEM for GEM_PRUNED_CITIES to avoid hourly warm skew)
+      const hTimes = data?.hourly?.time || [];
+      const hTemps = data?.hourly?.temperature_2m || [];
+      const localTodayKey = dates[0];
+      for (let i = 0; i < hTimes.length; i++) {
+        const ts = hTimes[i];
+        if (!ts || !ts.startsWith(localTodayKey)) continue;
+        if (hTemps[i] == null || !Number.isFinite(Number(hTemps[i]))) continue;
+        const hourKey = ts.slice(0, 13); // "YYYY-MM-DDTHH"
+        if (!hourlyBuckets[hourKey]) hourlyBuckets[hourKey] = [];
+        hourlyBuckets[hourKey].push(Number(hTemps[i]));
       }
     }),
   );
 
-  return out;
+  const hourlyConsensus: Record<string, number> = {};
+  for (const [hk, vals] of Object.entries(hourlyBuckets)) {
+    if (vals.length === 0) continue;
+    const sorted = [...vals].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const med = sorted.length % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+    hourlyConsensus[hk] = Number(med.toFixed(2));
+  }
+
+  return { daily, hourlyConsensus };
 }
 
 async function fetchMetarExtremes(
   stations: string[],
-): Promise<Map<string, { maxC: number; minC: number; latestC: number }>> {
-  const result = new Map<string, { maxC: number; minC: number; latestC: number }>();
-  const validIds = [...new Set(stations.filter((s) => /^[A-Z0-9]{4}$/.test(s)))];
+): Promise<Map<string, { maxC: number; minC: number; latestC: number; latestObsTime: number }>> {
+  const result = new Map<string, { maxC: number; minC: number; latestC: number; latestObsTime: number }>();
+  const validIds = [
+    ...new Set(stations.map((s) => getMetarIcaoStation(s)).filter((s): s is string => Boolean(s))),
+  ];
   if (validIds.length === 0) return result;
 
   const url = `${METAR_API_URL}?ids=${encodeURIComponent(validIds.join(','))}&format=json&hours=24`;
@@ -231,12 +283,17 @@ async function fetchMetarExtremes(
     const icao = String(obs.icaoId || '').toUpperCase();
     if (!icao || obs.temp == null || !Number.isFinite(Number(obs.temp))) continue;
     const tC = Number(obs.temp);
+    const obsTs = Number(obs.obsTime ?? 0);
     const prev = result.get(icao);
     if (!prev) {
-      result.set(icao, { maxC: tC, minC: tC, latestC: tC });
+      result.set(icao, { maxC: tC, minC: tC, latestC: tC, latestObsTime: obsTs });
     } else {
       prev.maxC = Math.max(prev.maxC, tC);
       prev.minC = Math.min(prev.minC, tC);
+      if (obsTs >= prev.latestObsTime) {
+        prev.latestC = tC;
+        prev.latestObsTime = obsTs;
+      }
     }
   }
   return result;
@@ -273,12 +330,15 @@ async function scanCityMarkets(
   dates: string[],
   mode: 'lite' | 'once',
   calibration: CalibrationMap,
-  metarMap: Map<string, { maxC: number; minC: number; latestC: number }>,
+  metarMap: Map<string, { maxC: number; minC: number; latestC: number; latestObsTime: number }>,
   now: Date,
 ): Promise<number> {
-  const forecasts = await fetchMultiModelForecast(loc, dates);
-  const localToday = getLocalDateStr(loc.tz, now);
-  const metar = metarMap.get(loc.station.toUpperCase()) || null;
+  const { daily: forecasts, hourlyConsensus } = await fetchMultiModelForecast(loc, dates);
+  const { localDate: localToday, localHourDecimal } = getLocalDateAndHour(loc.tz, now);
+  const icaoKey = getMetarIcaoStation(loc.station);
+  const metar = icaoKey ? metarMap.get(icaoKey) || null : null;
+  const currentHourKey = `${localToday}T${String(Math.floor(localHourDecimal)).padStart(2, '0')}`;
+  const nwpExpectedHourTemp = hourlyConsensus[currentHourKey] ?? null;
   let updatedCount = 0;
 
   for (const dateStr of dates) {
@@ -308,12 +368,12 @@ async function scanCityMarkets(
       }
 
       const modelMeans = isMin ? forecasts[dateStr]?.min || {} : forecasts[dateStr]?.max || {};
-      const validMeans = Object.values(modelMeans).filter((v) => Number.isFinite(v));
-      if (validMeans.length === 0 && existing?.forecast_mean == null) continue;
+      const robust = computeRobustConsensus(modelMeans, loc.slug, loc.unit, isMin);
+      if (robust.mean == null && existing?.forecast_mean == null) continue;
 
       const rawShadowMean =
-        validMeans.length > 0
-          ? Number((validMeans.reduce((a, b) => a + b, 0) / validMeans.length).toFixed(2))
+        robust.mean != null
+          ? robust.mean
           : Number(existing?.forecast_mean_shadow ?? existing?.forecast_mean ?? 0);
 
       const horizonDays = Math.max(
@@ -322,19 +382,24 @@ async function scanCityMarkets(
       );
       const calKey = `${loc.slug}${isMin ? '_min' : ''}_D${horizonDays}`;
       const calEntry = calibration[calKey] || calibration[`${loc.slug}_D${horizonDays}`] || {};
-      const bias = Number(calEntry.bias ?? 0);
+      const bias = resolveEffectiveCalibrationBias(calEntry);
       const defaultSigma = loc.unit === 'F' ? 2.1 : 1.25;
       const sigma = Number(Math.max(0.65, Number(calEntry.sigma ?? defaultSigma)).toFixed(3));
       const calibratedMean = Number((rawShadowMean + bias).toFixed(2));
-      const spreadVal =
-        validMeans.length >= 2
-          ? Number(((Math.max(...validMeans) - Math.min(...validMeans)) / 2).toFixed(2))
-          : 0;
+      const spreadVal = robust.spread;
 
       const observedIntraday =
         dateStr === localToday && metar
           ? cToUnit(isMin ? metar.minC : metar.maxC, loc.unit)
           : (existing?.observed_intraday_temp ?? null);
+      const metarLatest =
+        dateStr === localToday && metar
+          ? cToUnit(metar.latestC, loc.unit)
+          : (existing?.metar_latest_temp ?? null);
+      const expectedHourVal =
+        dateStr === localToday && nwpExpectedHourTemp != null
+          ? nwpExpectedHourTemp
+          : (existing?.nwp_expected_hour_temp ?? null);
 
       const timing = localDayStatus(dateStr, loc.tz, now);
       const hoursLeft = Number((timing.remainingSeconds / 3600).toFixed(2));
@@ -444,6 +509,8 @@ async function scanCityMarkets(
         model_means_raw: Object.keys(modelMeans).length > 0 ? modelMeans : (existing?.model_means_raw || {}),
         model_spread: spreadVal,
         observed_intraday_temp: observedIntraday,
+        metar_latest_temp: metarLatest,
+        nwp_expected_hour_temp: expectedHourVal,
         full_distribution: buckets,
       };
 
@@ -511,11 +578,12 @@ async function resolveEndedOpenMarkets(now: Date): Promise<number> {
           const fMean = Number(mkt.forecast_mean);
           const absErr = Math.abs(actualTemp - fMean);
           const bias = actualTemp - fMean;
-          const mTypeStr = isMin ? 'min' : 'max';
+          const mTypeStr = isMin ? 'کمینه' : 'بیشینه';
           const existingCsv = fs.readFileSync(ACCURACY_CSV, 'utf-8');
           const keyMarker = `${loc.name},${mkt.date},${mTypeStr},`;
+          const horizonVal = Number((mkt as Record<string, unknown>).horizon_days ?? 0);
           if (!existingCsv.includes(keyMarker)) {
-            const line = `${loc.name},${mkt.date},${mTypeStr},D0,${fMean.toFixed(2)},${Number(mkt.sigma ?? 1.5).toFixed(3)},${actualTemp.toFixed(1)},${absErr.toFixed(2)},${bias.toFixed(2)},resolved,0\n`;
+            const line = `${loc.name},${mkt.date},${mTypeStr},${horizonVal},${fMean.toFixed(2)},${Number(mkt.sigma ?? 1.5).toFixed(3)},${actualTemp.toFixed(1)},${absErr.toFixed(2)},${bias.toFixed(2)},بدون سیگنال,,,\n`;
             fs.appendFileSync(ACCURACY_CSV, line, 'utf-8');
           }
         }
@@ -555,9 +623,11 @@ async function runPriceRefreshOnly(now: Date): Promise<number> {
     if (!loc) return;
     const isMin = filePath.endsWith('_min.json') || mkt.market_type === 'min';
     const localToday = getLocalDateStr(loc.tz, now);
-    const metar = metarMap.get(loc.station.toUpperCase());
+    const icaoKey = getMetarIcaoStation(loc.station);
+    const metar = icaoKey ? metarMap.get(icaoKey) : undefined;
     if (mkt.date === localToday && metar) {
       mkt.observed_intraday_temp = cToUnit(isMin ? metar.minC : metar.maxC, loc.unit);
+      mkt.metar_latest_temp = cToUnit(metar.latestC, loc.unit);
     }
 
     const timing = localDayStatus(mkt.date, loc.tz, now);
@@ -639,6 +709,10 @@ async function main(): Promise<void> {
   if (mode === 'once') {
     const resolved = await resolveEndedOpenMarkets(now);
     console.log(`[weatherScan:once] Resolved ${resolved} ended markets.`);
+    const calUpdated = refreshFrozenCalibrationEntries(calibration, now);
+    if (calUpdated > 0) {
+      console.log(`[weatherScan:once] Safely refreshed ${calUpdated} stale/frozen calibration entries.`);
+    }
   }
 
   const metarMap = await fetchMetarExtremes(locations.map((l) => l.station));
@@ -652,6 +726,99 @@ async function main(): Promise<void> {
 
   updateLastScanTimestamp(mode === 'once' ? 'full' : 'lite', now);
   console.log(`[weatherScan:${mode}] Completed successfully. Updated ${totalUpdated} market files at ${now.toISOString()}`);
+}
+
+/**
+ * Safe Do-No-Harm online calibration updater:
+ * Unfreezes zeroed/stale calibration entries (e.g., tel-aviv_D0, jeddah_D0, mexico-city_D0)
+ * ONLY when recent 14-21 day residuals in accuracy_report.csv show a statistically consistent
+ * directional bias (>= 60% same sign & >= deadband) AND the city's current exact-hit rate is < 50%.
+ * Strong cities (>= 50% hit) are NEVER touched so there is zero risk of regression.
+ */
+function refreshFrozenCalibrationEntries(calibration: CalibrationMap, now: Date): number {
+  if (!fs.existsSync(ACCURACY_CSV)) return 0;
+  const lines = fs.readFileSync(ACCURACY_CSV, 'utf-8').trim().split(/\r?\n/).slice(1);
+  const byCity = new Map<string, Array<{ date: string; f: number; a: number; err: number }>>();
+
+  for (const l of lines) {
+    const c = parseCsvLine(l);
+    if (c.length < 9 || c[2].trim() === 'کمینه') continue;
+    const slug = getCitySlugFromName(c[0].trim());
+    const f = Number(c[4]);
+    const a = Number(c[6]);
+    if (!Number.isFinite(f) || !Number.isFinite(a)) continue;
+    const arr = byCity.get(slug) || [];
+    arr.push({ date: c[1].trim(), f, a, err: a - f });
+    byCity.set(slug, arr);
+  }
+
+  let updated = 0;
+  for (const [slug, arr] of byCity.entries()) {
+    arr.sort((x, y) => x.date.localeCompare(y.date));
+    const recent = arr.slice(-21);
+    if (recent.length < 10) continue;
+
+    const isUs = US_CITIES.has(slug);
+    const hits = recent.filter((r) => isExactBucketHit(r.f, r.a, isUs)).length;
+    const hitRate = hits / recent.length;
+    // DO-NO-HARM: never mutate already strong cities
+    if (hitRate >= 0.5) continue;
+
+    const deadband = isUs ? 0.5 : 0.24;
+    const maxCap = isUs ? 0.75 : 0.4;
+
+    let ewma = 0;
+    let wSum = 0;
+    for (let k = 0; k < recent.length; k++) {
+      const w = Math.exp(-0.12 * (recent.length - 1 - k));
+      ewma += w * recent[k].err;
+      wSum += w;
+    }
+    ewma /= wSum;
+    const sameSignFrac =
+      recent.filter((r) => (ewma >= 0 ? r.err > 0 : r.err < 0)).length / recent.length;
+
+    if (Math.abs(ewma) < deadband || sameSignFrac < 0.6) continue;
+
+    // Validate on the recent window that applying a damped correction strictly lowers MAE & doesn't lose hits
+    const stepDelta = Number(Math.max(-maxCap, Math.min(maxCap, ewma * 0.6)).toFixed(3));
+    let baseMae = 0;
+    let newMae = 0;
+    let newHits = 0;
+    for (const r of recent) {
+      baseMae += Math.abs(r.a - r.f);
+      newMae += Math.abs(r.a - (r.f + stepDelta));
+      if (isExactBucketHit(r.f + stepDelta, r.a, isUs)) newHits++;
+    }
+    if (newMae >= baseMae * 0.96 || newHits < hits) continue;
+
+    for (const h of [0, 1]) {
+      const key = `${slug}_D${h}`;
+      const entry = calibration[key];
+      if (!entry) continue;
+      // STRICT DO-NO-HARM: ONLY unfreeze entries that were frozen at 0 (or previously auto-unfrozen),
+      // and write non-cumulatively so calibrated cities (Chicago, Dallas, Ankara, etc.) are NEVER drifted.
+      const curBias = Number(entry.bias ?? 0);
+      const isFrozenOrAuto = Math.abs(curBias) < 0.05 || entry.source === 'smart_gated_14d_auto';
+      if (!isFrozenOrAuto) continue;
+
+      const nextBias = Number(
+        Math.max(-maxCap, Math.min(maxCap, stepDelta * (h === 0 ? 1.0 : 0.75))).toFixed(3),
+      );
+      if (Math.abs(nextBias - curBias) >= 0.05) {
+        entry.bias = nextBias;
+        entry.live_bias_raw = nextBias;
+        entry.source = 'smart_gated_14d_auto';
+        entry.updated_at = now.toISOString();
+        updated++;
+      }
+    }
+  }
+
+  if (updated > 0) {
+    fs.writeFileSync(CALIBRATION_FILE, JSON.stringify(calibration, null, 2), 'utf-8');
+  }
+  return updated;
 }
 
 main().catch((err) => {

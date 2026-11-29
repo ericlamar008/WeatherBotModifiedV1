@@ -1,7 +1,7 @@
 # مسیر واقعی: .github/workflows/heartbeat_dashboard_link.yml
-# اسکن سبک ۶ساعته + ساخت داشبورد تعاملی با موتور TypeScript/Node.js (بدون وابستگی پایتون)
+# اسکن سبک ۳ساعته + ساخت داشبورد تعاملی با موتور TypeScript/Node.js (بدون وابستگی پایتون)
 
-name: WeatherBet - بروزرسانی و یادآوری ۶ساعتهٔ داشبورد تعاملی
+name: WeatherBet - بروزرسانی و یادآوری ۳ساعتهٔ داشبورد تعاملی
 
 on:
   workflow_dispatch: {}
@@ -90,7 +90,7 @@ jobs:
           }
 
           stage_all
-          git commit -m "اسکن سبک ۶ساعته + بروزرسانی داشبورد تعاملی" || echo "چیزی برای کامیت نبود"
+          git commit -m "اسکن سبک ۳ساعته + بروزرسانی داشبورد تعاملی" || echo "چیزی برای کامیت نبود"
 
           PUSHED=false
           for i in 1 2 3 4 5; do
@@ -113,7 +113,7 @@ jobs:
                 PUSHED=true
                 break
               fi
-              git commit -m "اسکن سبک ۶ساعته + بروزرسانی داشبورد تعاملی (بازسازی)"
+              git commit -m "اسکن سبک ۳ساعته + بروزرسانی داشبورد تعاملی (بازسازی)"
               if git push origin "HEAD:${REF}"; then
                 PUSHED=true
                 break
@@ -178,7 +178,7 @@ jobs:
               link = (await headOk(`https://${owner}.github.io/${repoName}/docs/simple.html`)) ? fallbackRoot : fallbackDocs;
             }
 
-            const text = `🔄 بروزرسانی ۶ساعته -- داشبورد تعاملی تازه‌سازی شد:\n${link}`;
+            const text = `🔄 بروزرسانی ۳ساعته -- داشبورد تعاملی با آخرین مدل‌های منطقه‌ای و METAR تازه‌سازی شد:\n${link}`;
             if (token && chat) {
               const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
                 method: 'POST',

@@ -96,7 +96,7 @@ jobs:
 
           echo "DASHBOARD_FILE=${DASHBOARD_FILE}" >> "$GITHUB_ENV"
 
-      - name: شبکهٔ ایمنی -- جبران اسکن ۶ساعته/روزانهٔ کنسل‌شده یا ناموفق
+      - name: شبکهٔ ایمنی -- جبران اسکن ۳ساعته/روزانهٔ کنسل‌شده یا ناموفق
         if: ${{ !cancelled() }}
         continue-on-error: true
         env:
@@ -169,7 +169,7 @@ jobs:
             echo "::warning::$WF ناموفق است و تلاش خودکار انجام نمی‌شود."
           }
 
-          rescue heartbeat_dashboard_link.yml 23400 true 3 "اسکن ۶ساعته"
+          rescue heartbeat_dashboard_link.yml 12600 true 3 "اسکن ۳ساعته"
           rescue scan_daily.yml 93600 false 1 "اسکن روزانه"
 
       - name: انتظار برای انتشار واقعی نسخهٔ یکتا در GitHub Pages (با تشخیص خودکار نام مخزن و پوشهٔ Pages)
