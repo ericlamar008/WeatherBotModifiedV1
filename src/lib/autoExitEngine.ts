@@ -209,37 +209,59 @@ export function computeProfitRatchetFloor(
     return { floorPrice: null, stageLabel: null };
   }
 
+  const EPS = 1e-6;
   const tick = tickSize > 0 ? tickSize : 0.01;
   const gainPct = ((peakBid - entryPrice) / entryPrice) * 100;
-  const beTrig = Math.max(5.0, breakEvenTriggerPct);
+  const beTrig = Math.max(5.0, Number.isFinite(breakEvenTriggerPct) ? breakEvenTriggerPct : 15.0);
+
+  // Stage thresholds scale cleanly from breakEvenTriggerPct:
+  // Default (beTrig=15): 15% / 25% / 40% / 60%
+  // Custom (e.g. beTrig=60): 60% / 70% / 85% / 105% — NEVER fires below user's breakEvenTriggerPct!
+  const s1 = beTrig;
+  const s2 = Math.max(25.0, beTrig + 10.0);
+  const s3 = Math.max(40.0, beTrig + 25.0);
+  const s4 = Math.max(60.0, beTrig + 45.0);
 
   let floorPx: number | null = null;
   let stageLabel: string | null = null;
 
-  if (gainPct >= 60.0) {
-    const cand = Math.max(entryPrice * 1.42, peakBid * 0.88);
-    floorPx = roundToTick(cand, tick, 'down');
-    stageLabel = 'پله ۴ قفل سود (حداقل +42% سود تضمین‌شده)';
-  } else if (gainPct >= 40.0) {
-    const cand = Math.max(entryPrice * 1.25, peakBid * 0.86);
-    floorPx = roundToTick(cand, tick, 'down');
-    stageLabel = 'پله ۳ قفل سود (حداقل +25% سود تضمین‌شده)';
-  } else if (gainPct >= 25.0) {
-    const cand = Math.max(entryPrice * 1.12, entryPrice + tick);
-    floorPx = roundToTick(cand, tick, 'down');
-    stageLabel = 'پله ۲ قفل سود (حداقل +12% سود تضمین‌شده)';
-  } else if (gainPct >= beTrig) {
-    const cand = Math.max(entryPrice * 1.02, entryPrice + tick);
-    floorPx = roundToTick(cand, tick, 'down');
-    stageLabel = 'پله ۱ سپر ریسک‌فری (Break-Even + سود پایه)';
+  if (gainPct + EPS >= s1) {
+    if (gainPct + EPS >= s4) {
+      const minLockMult = 1 + Math.max(0.42, (s4 * 0.7) / 100);
+      const cand = Math.max(entryPrice * minLockMult, peakBid * 0.88);
+      floorPx = roundToTick(cand, tick, 'down');
+      const lockedPct = Math.round(((floorPx - entryPrice) / entryPrice) * 100);
+      stageLabel = `پله ۴ قفل سود (حداقل +${Math.max(42, lockedPct)}% سود تضمین‌شده)`;
+    } else if (gainPct + EPS >= s3) {
+      const minLockMult = 1 + Math.max(0.25, (s3 * 0.62) / 100);
+      const cand = Math.max(entryPrice * minLockMult, peakBid * 0.86);
+      floorPx = roundToTick(cand, tick, 'down');
+      const lockedPct = Math.round(((floorPx - entryPrice) / entryPrice) * 100);
+      stageLabel = `پله ۳ قفل سود (حداقل +${Math.max(25, lockedPct)}% سود تضمین‌شده)`;
+    } else if (gainPct + EPS >= s2) {
+      const minLockMult = 1 + Math.max(0.12, (s2 * 0.48) / 100);
+      const cand = Math.max(entryPrice * minLockMult, entryPrice + tick);
+      floorPx = roundToTick(cand, tick, 'down');
+      const lockedPct = Math.round(((floorPx - entryPrice) / entryPrice) * 100);
+      stageLabel = `پله ۲ قفل سود (حداقل +${Math.max(12, lockedPct)}% سود تضمین‌شده)`;
+    } else {
+      const minLockMult = beTrig > 20 ? 1 + (beTrig * 0.25) / 100 : 1.02;
+      const cand = Math.max(entryPrice * minLockMult, entryPrice + tick);
+      floorPx = roundToTick(cand, tick, 'down');
+      stageLabel = 'پله ۱ سپر ریسک‌فری (Break-Even + سود پایه)';
+    }
   }
 
   if (tpPrice != null && tpPrice > entryPrice) {
     const targetSpan = tpPrice - entryPrice;
     const achievedSpan = peakBid - entryPrice;
-    if (targetSpan > 0 && achievedSpan / targetSpan >= 0.85) {
+    // Near-TP guard activates when price has covered >=85% of the distance to TP
+    // AND either break-even trigger is met or TP itself is tighter than breakEvenTriggerPct
+    const tpGainPct = (targetSpan / entryPrice) * 100;
+    const eligibleForNearTp = gainPct + EPS >= beTrig || tpGainPct <= beTrig + EPS;
+    if (eligibleForNearTp && targetSpan > 0 && achievedSpan / targetSpan + EPS >= 0.85) {
       const nearTpFloor = roundToTick(entryPrice + achievedSpan * 0.72, tick, 'down');
-      if (floorPx == null || nearTpFloor > floorPx) {
+      if (nearTpFloor > entryPrice && (floorPx == null || nearTpFloor > floorPx)) {
         floorPx = nearTpFloor;
         stageLabel = 'محافظ نزدیکی به هدف TP (قفل ۷۲٪ سود قله)';
       }
@@ -533,8 +555,8 @@ export function evaluateTrigger(
     rules.trailingOffsetPct > 0
   ) {
     const peakGainPct = ((rules.peakBid - position.entryPrice) / position.entryPrice) * 100;
-    if (peakGainPct >= rules.trailingActivationPct) {
-      const effOffset = peakGainPct >= 45.0 ? Math.min(rules.trailingOffsetPct, 6.0) : rules.trailingOffsetPct;
+    if (peakGainPct + 1e-6 >= rules.trailingActivationPct) {
+      const effOffset = peakGainPct + 1e-6 >= 45.0 ? Math.min(rules.trailingOffsetPct, 6.0) : rules.trailingOffsetPct;
       const trailFactor = 1 - effOffset / 100;
       const trailingStopPrice = roundToTick(rules.peakBid * trailFactor, position.tickSize, 'down');
       if (bestBid <= trailingStopPrice) {

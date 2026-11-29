@@ -542,3 +542,63 @@ describe('signalQualityEngine & Liquidity Vacuum Guard', () => {
     assert.equal(bt.vacuumExitsCount, 1);
   });
 });
+
+describe('Bug-fix regressions (Profit Ratchet & Daily Report)', () => {
+  it('Lock #199 regression: respects breakEvenTriggerPct=60% and never triggers early at +25%', () => {
+    // Chicago 42-43F: entry=4c, peak=5c (+25%), tp=10c, breakEvenTriggerPct=60%
+    const early = computeProfitRatchetFloor(0.04, 0.05, 0.1, 60.0, 0.01);
+    assert.equal(early.floorPrice, null);
+    assert.equal(early.stageLabel, null);
+
+    // Once peak reaches +60% (6.4c -> 7c), stage 1 activates cleanly
+    const armed = computeProfitRatchetFloor(0.04, 0.07, 0.1, 60.0, 0.01);
+    assert.ok(armed.floorPrice !== null && armed.floorPrice >= 0.04 && armed.floorPrice < 0.07);
+    assert.ok(armed.stageLabel !== null);
+
+    // Verify evaluateTrigger does NOT exit Lock #199 when peak=5c and bid drops back to 4c
+    const now = Date.now();
+    const pos = makePosition({ entryPrice: 0.04 });
+    const rules = makeRules({
+      tpPrice: 0.1,
+      slPrice: 0.02,
+      profitRatchetEnabled: true,
+      breakEvenTriggerPct: 60.0,
+      trailingStopEnabled: false,
+      peakBid: 0.05,
+    });
+    const dec = evaluateTrigger(
+      pos,
+      rules,
+      { tokenId: pos.tokenId, bestBid: 0.04, bestAsk: 0.05, timestampMs: now },
+      SystemHealth.HEALTHY,
+      now,
+    );
+    assert.equal(dec.shouldExit, false);
+  });
+
+  it('handles IEEE-754 floating-point boundary precision on Profit Ratchet and Trailing Stop', () => {
+    // (0.23 - 0.20) / 0.20 = 0.14999999999999997 in JS float -> must still trigger at 15%
+    const exact15 = computeProfitRatchetFloor(0.2, 0.23, 0.45, 15.0, 0.01);
+    assert.ok(exact15.floorPrice !== null && exact15.floorPrice >= 0.2, 'exact +15% boundary must arm Stage 1');
+
+    // (0.26 - 0.20) / 0.20 = 0.30000000000000004 -> Stage 2
+    const exact30 = computeProfitRatchetFloor(0.2, 0.26, 0.45, 15.0, 0.01);
+    assert.ok(exact30.floorPrice !== null && exact30.floorPrice >= 0.22);
+  });
+
+  it('includes closed_auto_ratchet in CLOSED_LOCK_STATUSES and scopes Daily Report strictly to target Iran date', async () => {
+    const { CLOSED_LOCK_STATUSES } = await import('./calibrationEngine');
+    assert.equal(CLOSED_LOCK_STATUSES.has('closed_auto_ratchet'), true);
+
+    const { dataStore } = await import('./dataStore');
+    // Future date with zero closed locks must report that exact date with zero trades, NEVER repeat a past date
+    const emptyDayReport = dataStore.buildDailyReportText('2029-01-15');
+    assert.ok(emptyDayReport.includes('2029-01-15'), 'report must display requested date');
+    assert.ok(
+      emptyDayReport.includes('هیچ معامله') || emptyDayReport.includes('بسته نشده'),
+      'empty day report must explicitly state no trades closed on this date',
+    );
+    assert.ok(!emptyDayReport.includes('2026-11-25'), 'must never repeat stale past date');
+  });
+});
+

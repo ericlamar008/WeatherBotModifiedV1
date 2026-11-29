@@ -16,6 +16,7 @@ export const CLOSED_LOCK_STATUSES = new Set([
   'closed_auto_sl',
   'closed_auto_metar',
   'closed_auto_trailing',
+  'closed_auto_ratchet',
 ]);
 export const BUCKET_PLAUSIBILITY_MIN = 0.05;
 export const EV_GATE_THRESHOLD = 0.1;

@@ -1,3 +1,4 @@
+import { computeProfitRatchetFloor } from './autoExitEngine';
 import {
   BUCKET_PLAUSIBILITY_MIN,
   CLOSED_LOCK_STATUSES,
@@ -608,13 +609,13 @@ function buildGroupSection(
       .join('');
     const countNote =
       mlist.length > 1
-        ? ` <span style="font-size:11.5px;color:var(--text-dim);background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:2px 8px">${mlist.length} تاریخ</span>`
+        ? `<span class="city-count-chip">${mlist.length} تاریخ</span>`
         : '';
 
     const summary =
-      '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:space-between;width:96%;gap:8px">' +
-      `<div><b style="font-size:14.5px">${escapeHtml(cityName)}</b>${usFlag}${countNote} ${badge}</div>` +
-      `<div>${formBadge} ${gateBadge}</div></div>`;
+      '<div class="city-summary-row">' +
+      `<div class="city-summary-main"><b class="city-summary-name">${escapeHtml(cityName)}</b>${usFlag}${countNote}${badge}</div>` +
+      `<div class="city-summary-meta">${formBadge}${gateBadge}</div></div>`;
 
     const isUsAttr = US_CITIES.has(slug) ? '1' : '0';
     parts.push(
@@ -713,6 +714,22 @@ function lockedSignalsSectionHtml(store: WeatherDataStore, locks: LockRecord[]):
       ? `<div><span style="font-size:10.5px;color:var(--purple);font-weight:700;display:block">شرط خرید: ≤${entryCStr}¢</span><span style="font-size:12px;color:var(--text-dim)">فعلی: ${currCStr}¢</span>${fairNote}</div>`
       : `<span style="color:var(--text-dim)">${entryCStr}¢</span><span style="margin:0 4px;color:#9aa0a6">→</span><span style="font-weight:700">${currCStr}¢</span>${fairNote}`;
 
+    const marketId = String(l.market_id);
+    const tokenId = String(l.token_id || '');
+    const yesPVal = Number(bucketObj?.yes_price ?? entry ?? 0.25);
+    const lEntryVal = Number(entry || 0.25);
+    const lTpVal = Number(l.tp_price ?? Math.min(0.99, lEntryVal * 1.35));
+    const lSlVal = Number(l.sl_price ?? Math.max(0.01, lEntryVal * 0.72));
+    const lUsdcVal = Number(l.usdc_amount ?? 15);
+    const lOtype = l.entry_order_type || 'IMMEDIATE_MARKETABLE';
+    const lBreakEvenPct = Number(l.break_even_trigger_pct ?? 15);
+    const lTrailOffsetPct = Number(l.trailing_offset_pct ?? 8);
+    const lTrailActPct = Number(l.trailing_activation_pct ?? 18);
+    const lTickSize = Number(l.tick_size ?? 0.01);
+    const lSlippagePct = Number(l.max_slippage_pct ?? 2);
+    const lExitPolicy = l.exit_policy || 'MARKETABLE_FAK';
+    const mpJs = rawMp == null ? 'null' : Number(rawMp).toFixed(4);
+
     let tpslColHtml: string;
     if (l.auto_exit_enabled === false) {
       tpslColHtml = '<span style="color:var(--text-dim);font-size:11px">غیرفعال (قفل معمولی)</span>';
@@ -722,17 +739,35 @@ function lockedSignalsSectionHtml(store: WeatherDataStore, locks: LockRecord[]):
       const badges: string[] = [];
       if (l.tp_enabled !== false) {
         badges.push(
-          `<span style="background:var(--green-bg);color:var(--green);border:1px solid #16a34a44;padding:2px 8px;border-radius:4px;font-size:10.5px;font-weight:700">🎯 TP: ${tpC}¢</span>`,
+          `<span style="background:var(--green-bg);color:var(--green);border:1px solid #16a34a44;padding:2px 8px;border-radius:6px;font-size:10.5px;font-weight:700">🎯 TP: ${tpC}¢</span>`,
         );
       }
       if (l.sl_enabled !== false) {
         badges.push(
-          `<span style="background:var(--red-bg);color:var(--red);border:1px solid #dc262644;padding:2px 8px;border-radius:4px;font-size:10.5px;font-weight:700">🛑 SL: ${slC}¢</span>`,
+          `<span style="background:var(--red-bg);color:var(--red);border:1px solid #dc262644;padding:2px 8px;border-radius:6px;font-size:10.5px;font-weight:700">🛑 SL: ${slC}¢</span>`,
         );
+      }
+      if (l.profit_ratchet_enabled !== false) {
+        const ratchet = computeProfitRatchetFloor(
+          lEntryVal,
+          l.peak_bid ?? null,
+          l.tp_enabled !== false ? lTpVal : null,
+          lBreakEvenPct,
+          lTickSize,
+        );
+        if (ratchet.floorPrice != null && l.peak_bid != null) {
+          badges.push(
+            `<span title="${escapeHtml(ratchet.stageLabel || '')}" style="background:#ecfdf5;color:#047857;border:1px solid #10b98166;padding:2px 7px;border-radius:6px;font-size:10px;font-weight:700">🔒 قفل سود: ${(ratchet.floorPrice * 100).toFixed(1)}¢ (قله ${(l.peak_bid * 100).toFixed(1)}¢)</span>`,
+          );
+        } else {
+          badges.push(
+            `<span style="font-size:10px;color:#0f766e;font-weight:600">🔒 قفل سود پلکانی (≥+${lBreakEvenPct}%)</span>`,
+          );
+        }
       }
       if (l.trailing_stop_enabled) {
         badges.push(
-          `<span style="font-size:10px;color:var(--purple);font-weight:600">📈 Trailing ${l.trailing_offset_pct || 8}%</span>`,
+          `<span style="font-size:10px;color:var(--purple);font-weight:600">📈 Trailing ${lTrailOffsetPct}%</span>`,
         );
       }
       tpslColHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:3px">${badges.join('') || '-'}</div>`;
@@ -753,16 +788,6 @@ function lockedSignalsSectionHtml(store: WeatherDataStore, locks: LockRecord[]):
       : '';
     const timeColHtml = `<div class="ltr-inline" style="font-size:11px;color:var(--text-dim)"><div>${escapeHtml(timeStr || 'active')}</div>${updatedHtml}</div>`;
 
-    const marketId = String(l.market_id);
-    const tokenId = String(l.token_id || '');
-    const yesPVal = Number(bucketObj?.yes_price ?? entry ?? 0.25);
-    const lEntryVal = Number(entry || 0.25);
-    const lTpVal = Number(l.tp_price ?? Math.min(0.99, lEntryVal * 1.35));
-    const lSlVal = Number(l.sl_price ?? Math.max(0.01, lEntryVal * 0.72));
-    const lUsdcVal = Number(l.usdc_amount ?? 15);
-    const lOtype = l.entry_order_type || 'IMMEDIATE_MARKETABLE';
-    const mpJs = rawMp == null ? 'null' : Number(rawMp).toFixed(4);
-
     const lockHealth = store.evaluateLockHealth(l);
     const lockHealthScore = lockHealth ? lockHealth.score : 100;
     const lockHealthTier = lockHealth ? lockHealth.tier : 'STABLE';
@@ -771,6 +796,7 @@ function lockedSignalsSectionHtml(store: WeatherDataStore, locks: LockRecord[]):
     const lockEdgeJs = lockHealth?.modelEdgeCents != null ? lockHealth.modelEdgeCents.toFixed(1) : 'null';
     const lockBzJs = lockHealth?.boundaryZ != null ? lockHealth.boundaryZ.toFixed(2) : 'null';
     const lockHbJs = lockHealth?.hardBlocked ? 'true' : 'false';
+    const peakBidJs = l.peak_bid != null ? Number(l.peak_bid).toFixed(4) : 'null';
 
     const editCall =
       `openOrderModal({mode:'edit',city:'${escapeJsStr(city)}',cityName:'${escapeJsStr(name)}',date:'${escapeJsStr(date)}',` +
@@ -778,6 +804,17 @@ function lockedSignalsSectionHtml(store: WeatherDataStore, locks: LockRecord[]):
       `yesPrice:${yesPVal.toFixed(4)},entryPrice:${lEntryVal.toFixed(4)},existingTpPrice:${lTpVal.toFixed(4)},` +
       `existingSlPrice:${lSlVal.toFixed(4)},usdcAmount:${lUsdcVal},executionMode:'${escapeJsStr(execMode)}',` +
       `entryOrderType:'${escapeJsStr(lOtype)}',smartAutopilot:${smartAuto ? 'true' : 'false'},` +
+      `autoExitEnabled:${l.auto_exit_enabled !== false ? 'true' : 'false'},` +
+      `tpEnabled:${l.tp_enabled !== false ? 'true' : 'false'},` +
+      `slEnabled:${l.sl_enabled !== false ? 'true' : 'false'},` +
+      `profitRatchetEnabled:${l.profit_ratchet_enabled !== false ? 'true' : 'false'},` +
+      `breakEvenTriggerPct:${lBreakEvenPct},` +
+      `trailingStopEnabled:${l.trailing_stop_enabled ? 'true' : 'false'},` +
+      `trailingOffsetPct:${lTrailOffsetPct},trailingActivationPct:${lTrailActPct},` +
+      `slConfirmWithModel:${l.sl_confirm_with_model !== false ? 'true' : 'false'},` +
+      `metarAutoStop:${l.metar_auto_stop !== false ? 'true' : 'false'},` +
+      `autoSell99c:${l.auto_sell_99c !== false ? 'true' : 'false'},` +
+      `exitPolicy:'${escapeJsStr(lExitPolicy)}',maxSlippagePct:${lSlippagePct},tickSize:${lTickSize},peakBid:${peakBidJs},` +
       `label:'${escapeJsStr(bucketLabel)}',marketType:'${isMin ? 'min' : 'max'}',modelProb:${mpJs},beliefProb:${mpJs},ev:null,` +
       `healthScore:${lockHealthScore},healthTier:'${escapeJsStr(lockHealthTier)}',healthSummary:'${escapeJsStr(lockHealthSummary)}',` +
       `spreadCents:${lockSpreadJs},modelEdgeCents:${lockEdgeJs},boundaryZ:${lockBzJs},hardBlocked:${lockHbJs}})`;
@@ -839,6 +876,7 @@ function dailyPnlSectionHtml(store: WeatherDataStore, locks: LockRecord[]): stri
     closed_auto_sl: '🛑 حد ضرر خودکار (SL)',
     closed_auto_metar: '🌡️ حد ضرر METAR',
     closed_auto_trailing: '📈 تریلینگ استاپ خودکار',
+    closed_auto_ratchet: '🔒 قفل سود پلکانی (Ratchet)',
     closed_manual: 'حذف دستی',
   };
 
@@ -851,7 +889,10 @@ function dailyPnlSectionHtml(store: WeatherDataStore, locks: LockRecord[]): stri
       const mkt = store.getMarketByKey(l.city, l.date, l.market_type === 'min' ? 'min' : 'max');
       const label = store.findBucketLabel(mkt, l.market_id);
       const name = getCityName(l.city);
-      const reason = reasonMap[l.status] || 'حذف دستی';
+      const reason =
+        l.latched_exit_reason === 'PROFIT_RATCHET'
+          ? '🔒 قفل سود پلکانی (Ratchet)'
+          : reasonMap[l.status] || 'حذف دستی';
       const entryStr = l.entry_price != null ? l.entry_price.toFixed(3) : '-';
       const exitStr = l.exit_price != null ? l.exit_price.toFixed(3) : '-';
       const css = (pct ?? 0) >= 0 ? 'win' : 'loss';
@@ -1113,115 +1154,143 @@ export function renderSimpleDashboard(store: WeatherDataStore): string {
 <meta name="description" content="Meteorological ensemble temperature verification, smart 14-day calibration gate dashboard, and Polymarket auto-exit position manager.">
 <meta property="og:title" content="WeatherBet Dashboard">
 <meta property="og:description" content="Meteorological ensemble temperature verification, smart 14-day calibration gate dashboard, and Polymarket auto-exit position manager.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 * { box-sizing: border-box; }
 :root{
-  --bg: #eef1f6;
+  --bg: #f1f5f9;
   --surface: #ffffff;
-  --surface-2: #f6f8fb;
-  --border: #dde3ec;
-  --text: #1f2430;
-  --text-dim: #6b7684;
+  --surface-2: #f8fafc;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-dim: #64748b;
   --accent: #2563eb;
-  --accent-dim: #eaf1ff;
-  --green: #16a34a;
-  --green-bg: #e8f8ee;
+  --accent-dim: #eff6ff;
+  --green: #15803d;
+  --green-bg: #ecfdf5;
   --red: #dc2626;
-  --red-bg: #fdeceb;
+  --red-bg: #fef2f2;
   --amber: #b45309;
-  --amber-bg: #fef3e0;
+  --amber-bg: #fffbeb;
   --blue: #2563eb;
-  --blue-bg: #eaf1ff;
-  --purple: #9333ea;
-  --purple-bg: #f3e8ff;
+  --blue-bg: #eff6ff;
+  --purple: #7e22ce;
+  --purple-bg: #faf5ff;
 }
 body{
   background:var(--bg);color:var(--text);
-  font-family:"Vazirmatn","IRANSans","Segoe UI",Tahoma,Arial,sans-serif;
-  padding:0;margin:0;font-size:14.5px;line-height:1.55;
+  font-family:"Vazirmatn","Inter","Segoe UI",Tahoma,Arial,sans-serif;
+  padding:0;margin:0;font-size:14px;line-height:1.6;
   -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  font-feature-settings:"tnum" 1;
 }
-.container{max-width:1280px;margin:0 auto;padding:16px 20px}
+button,input,select,textarea{font-family:"Vazirmatn","Inter","Segoe UI",Tahoma,Arial,sans-serif}
+.container{max-width:1320px;margin:0 auto;padding:18px 20px 32px}
 .top-header-bar{
-  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
-  padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid var(--border);
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;
+  background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  padding:14px 18px;margin-bottom:16px;box-shadow:0 1px 3px rgba(15,23,42,0.05);
 }
 .header-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.header-title{font-size:19px;font-weight:700;margin:0;color:var(--text)}
+.header-title{font-size:18px;font-weight:800;margin:0;color:var(--text);letter-spacing:-0.01em}
 .meta-pill{
-  font-size:12px;padding:4px 10px;border-radius:6px;font-weight:500;
-  background:var(--surface);color:var(--text-dim);border:1px solid var(--border);
+  font-size:11.5px;padding:4px 10px;border-radius:8px;font-weight:600;
+  background:var(--surface-2);color:var(--text-dim);border:1px solid var(--border);
 }
 .gate-pill{
-  font-size:12px;padding:4px 10px;border-radius:6px;font-weight:600;
-  background:var(--green-bg);color:var(--green);border:1px solid #16a34a55;
+  font-size:11.5px;padding:4px 10px;border-radius:8px;font-weight:700;
+  background:var(--green-bg);color:var(--green);border:1px solid #16a34a44;
 }
-.nav-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nav-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .tab-btn{
-  border:1px solid var(--border);background:var(--surface);color:var(--text);
-  border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;cursor:pointer;
-  font-family:inherit;transition:all .15s ease;
+  border:1px solid var(--border);background:var(--surface-2);color:var(--text);
+  border-radius:9px;padding:7px 13px;font-size:12px;font-weight:600;cursor:pointer;
+  transition:all .15s ease;display:inline-flex;align-items:center;gap:5px;line-height:1.35;
 }
-.tab-btn:hover{background:#f8fafc}
-.tab-btn.active-blue{background:#2563eb;color:#fff;border-color:#2563eb;box-shadow:0 1px 2px rgba(37,99,235,0.2)}
+.tab-btn:hover{background:#f1f5f9;border-color:var(--border-strong)}
+.tab-btn.active-blue{background:#2563eb;color:#fff;border-color:#2563eb;box-shadow:0 2px 6px rgba(37,99,235,0.22)}
+.tab-btn.active-blue:hover{background:#1d4ed8}
 .refresh-btn{
-  border:1px solid var(--border);background:var(--surface);color:#2563eb;
-  border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;
+  border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;
+  border-radius:9px;padding:7px 13px;font-size:12px;font-weight:700;cursor:pointer;transition:all .15s ease;
 }
-.refresh-btn:hover{background:#f8fafc}
-h1{font-size:19px;margin:6px 0 8px;font-weight:700;color:var(--text)}
-h2{font-size:15.5px;margin-top:24px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;scroll-margin-top:24px;font-weight:700}
-.subtitle-bar{font-size:12.5px;color:var(--text-dim);margin-bottom:14px;line-height:1.65}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+.refresh-btn:hover{background:#dbeafe}
+h1{font-size:19px;margin:6px 0 8px;font-weight:800;color:var(--text)}
+h2{font-size:15px;margin-top:22px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;scroll-margin-top:24px;font-weight:800;color:var(--text);display:flex;align-items:center;gap:6px}
+.subtitle-bar{
+  font-size:12.5px;color:var(--text-dim);margin-bottom:14px;line-height:1.7;
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;
+}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
 .toolbar input[type=text]{
-  flex:1;min-width:180px;background:var(--surface);border:1px solid var(--border);
-  color:var(--text);border-radius:10px;padding:10px 14px;font-size:13.5px;font-family:inherit;
+  flex:1;min-width:220px;background:var(--surface);border:1px solid var(--border-strong);
+  color:var(--text);border-radius:10px;padding:9px 14px;font-size:13px;transition:border-color .15s,box-shadow .15s;
 }
+.toolbar input[type=text]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,0.12)}
 .jump-btn{
-  display:inline-block;background:var(--accent);color:#fff;border-radius:10px;
-  padding:10px 14px;font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:5px;background:var(--surface);color:var(--text);
+  border:1px solid var(--border-strong);border-radius:10px;
+  padding:8px 13px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap;transition:all .15s;
 }
-.jump-btn:hover{background:#1d4ed8;text-decoration:none}
-.smart-toggles{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.jump-btn:hover{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8;text-decoration:none}
+.smart-toggles{
+  display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:16px;
+}
+.smart-toggles-group{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .toggle-label{
-  display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;
-  padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);cursor:pointer;user-select:none;
+  display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;
+  padding:6px 11px;border-radius:9px;border:1px solid var(--border);background:var(--surface-2);
+  cursor:pointer;user-select:none;transition:all .15s;color:var(--text);
 }
+.toggle-label:hover{border-color:var(--border-strong);background:#fff}
+.toggle-label input[type=checkbox]{width:15px;height:15px;accent-color:#2563eb;cursor:pointer;margin:0}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
-details.city-block{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px rgba(20,30,60,0.04)}
+details.city-block{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px rgba(15,23,42,0.03);transition:border-color .15s}
+details.city-block:hover{border-color:var(--border-strong)}
+details.city-block[open]{border-color:#cbd5e1;box-shadow:0 3px 10px rgba(15,23,42,0.05)}
 details.date-block{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:8px 0}
-summary{cursor:pointer;font-size:14px;color:var(--text);list-style:none;padding:6px 4px;font-weight:500}
+summary{cursor:pointer;font-size:14px;color:var(--text);list-style:none;padding:5px 4px;font-weight:600;display:flex;align-items:center;gap:8px}
 summary::-webkit-details-marker{display:none}
-summary::before{content:"";display:inline-block;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid var(--text-dim);margin-left:8px;vertical-align:middle;transition:transform .12s ease}
-details[open]>summary::before{transform:rotate(90deg)}
-.main-badge{background:var(--green-bg);color:var(--green);border:1px solid #16a34a55;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;white-space:nowrap;margin-right:5px}
-.form-badge{border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;white-space:nowrap;margin-right:5px;border:1px solid}
+summary::before{content:"";display:inline-block;width:0;height:0;flex-shrink:0;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent;border-right:6px solid var(--text-dim);transition:transform .15s ease}
+details[open]>summary::before{transform:rotate(-90deg);border-right-color:var(--accent)}
+.city-summary-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;flex:1;gap:8px}
+.city-summary-main{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
+.city-summary-name{font-size:14.5px;font-weight:700;font-family:"Inter","Vazirmatn",sans-serif}
+.city-count-chip{font-size:11px;font-weight:600;color:var(--text-dim);background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:2px 8px;display:inline-flex;align-items:center}
+.city-summary-meta{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.main-badge{background:var(--green-bg);color:var(--green);border:1px solid #16a34a55;border-radius:7px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap}
+.form-badge{border-radius:7px;padding:2px 9px;font-size:11px;font-weight:700;white-space:nowrap;border:1px solid}
 .form-hot{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
 .form-stable{background:var(--blue-bg);color:var(--blue);border-color:#2563eb44}
 .form-cold_drop{background:var(--amber-bg);color:var(--amber);border-color:#b4530955}
 .form-weak{background:var(--red-bg);color:var(--red);border-color:#dc262644}
-.gate-badge{background:var(--purple-bg);color:var(--purple);border:1px solid #9333ea44;border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:600;margin-right:5px}
-.signal-badge{border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;white-space:nowrap;margin-right:6px;border:1px solid;display:inline-block}
+.gate-badge{background:var(--purple-bg);color:var(--purple);border:1px solid #9333ea44;border-radius:7px;padding:2px 8px;font-size:11px;font-weight:700}
+.signal-badge{border-radius:7px;padding:2px 8px;font-size:10.5px;font-weight:700;white-space:nowrap;margin-right:6px;border:1px solid;display:inline-block}
 .signal-blue{background:var(--blue-bg);color:var(--blue);border-color:#2563eb55}
 .signal-purple{background:var(--purple-bg);color:var(--purple);border-color:#9333ea55}
 .signal-green{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
-.health-badge{display:inline-flex;align-items:center;gap:3px;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;border:1px solid;cursor:help;white-space:nowrap}
+.health-badge{display:inline-flex;align-items:center;gap:3px;border-radius:7px;padding:2px 8px;font-size:11px;font-weight:700;border:1px solid;cursor:help;white-space:nowrap}
 .health-stable{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
 .health-warn{background:var(--amber-bg);color:var(--amber);border-color:#b4530955}
 .health-fragile{background:var(--red-bg);color:var(--red);border-color:#dc262655}
-.guard-mode-bar{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:5px 10px;font-size:12px}
-.guard-mode-select{border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:11.5px;font-weight:700;font-family:inherit;background:var(--surface-2);color:var(--text);cursor:pointer}
+.guard-mode-bar{display:inline-flex;align-items:center;gap:7px;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:4px 10px;font-size:12px;font-weight:600}
+.guard-mode-select{border:1px solid var(--border-strong);border-radius:7px;padding:4px 10px;font-size:11.5px;font-weight:700;background:#fff;color:var(--text);cursor:pointer}
 .health-panel{border-radius:12px;padding:10px 12px;margin-top:10px;border:1px solid var(--border);background:#f8fafc;font-size:12px}
 .health-panel.fragile{background:#fef2f2;border-color:#dc262655}
 .health-panel.warn{background:#fffbeb;border-color:#d9770655}
 .health-panel.stable{background:#f0fdf4;border-color:#16a34a55}
-.time-note{color:var(--text-dim);font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block}
-.ltr-inline{direction:ltr;unicode-bidi:embed;display:inline-block}
+.time-note{color:var(--text-dim);font-size:11.5px;display:inline-block;margin-right:6px}
+.ltr-inline{direction:ltr;unicode-bidi:embed;display:inline-block;font-family:"Inter","Vazirmatn",sans-serif;font-variant-numeric:tabular-nums}
 td.ltr-inline,th.ltr-inline{display:table-cell}
-.chg-pos{color:var(--green);font-weight:600;font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px}
-.chg-neg{color:var(--red);font-weight:600;font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px}
-.chg-zero{color:var(--text-dim);font-size:11px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px}
+.chg-pos{color:var(--green);font-weight:600;font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px;font-family:"Inter","Vazirmatn",sans-serif}
+.chg-neg{color:var(--red);font-weight:600;font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px;font-family:"Inter","Vazirmatn",sans-serif}
+.chg-zero{color:var(--text-dim);font-size:11px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px;font-family:"Inter","Vazirmatn",sans-serif}
 .submodel-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-top:8px;font-size:11.5px;color:var(--text-dim)}
 .sm-chip{padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);direction:ltr;unicode-bidi:embed;display:inline-block;margin-left:4px;font-size:11px}
 .sm-best{background:var(--green-bg);color:var(--green);border-color:#16a34a55;font-weight:600}
@@ -1355,7 +1424,7 @@ tr:hover td{background:rgba(246,248,251,0.65)}
   <main>
     <div id="view-simple">
       <div class="subtitle-bar">
-        آخرین به‌روزرسانی: <b style="color:var(--text)">${escapeHtml(lastUpdateStr)}</b> (به وقت ایران)
+        آخرین به‌روزرسانی: <b class="ltr-inline" style="color:var(--text)">${escapeHtml(lastUpdateStr)}</b> (به وقت ایران)
         <span class="time-note relative-time" data-ts="${escapeHtml(lastScan.iso || '')}" data-kind="${escapeHtml(lastScan.kindLabel)}">${lastScan.iso ? '' : 'بدون سابقهٔ اسکن'}</span>
         <br>
         مجهز به <b>ردیابی تغییرات اسکن‌های ۶ ساعته نسبت به اسکن ۶ ساعتهٔ قبلی</b> + <b>گیت کالیبراسیون هوشمند ۱۴ روزه</b> (حذف اورکورکشن فصل پاییز، وزن‌دهی زیرمدل‌ها و تصحیح باکت‌های ۲ درجه‌ای آمریکا)
@@ -1370,31 +1439,33 @@ tr:hover td{background:rgba(246,248,251,0.65)}
       </div>
 
       <div class="smart-toggles">
-        <label class="toggle-label" style="border-color:#16a34a66;font-weight:600">
-          <input type="checkbox" id="useSmartGateToggle" checked onchange="filterCities()">
-          🛡️ اعمال گیت کالیبراسیون هوشمند (پیشنهادی)
-        </label>
-        <label class="toggle-label">
-          <input type="checkbox" id="onlyGoodCitiesToggle" onchange="filterCities()">
-          🔥 فقط شهرهای روی فرم (دقت اخیر بالای ۵۰٪)
-        </label>
-        <label class="toggle-label">
-          <input type="checkbox" id="onlyUsCitiesToggle" onchange="filterCities()">
-          🇺🇸 فقط شهرهای آمریکا
-        </label>
-        <label class="toggle-label" style="color:var(--text-dim)">
-          <input type="checkbox" id="showAllBucketsToggle" onchange="toggleLowPlausibilityBuckets()">
-          نمایش باکت‌های زیر ۵٪
-        </label>
-        <label class="toggle-label" style="border-color:#b4530955">
-          <input type="checkbox" id="hideFragileBucketsToggle" onchange="toggleFragileBuckets()">
-          🛡️ مخفی‌سازی باکت‌های شکننده (سلامت &lt; ۵۵)
-        </label>
+        <div class="smart-toggles-group">
+          <label class="toggle-label" style="border-color:#16a34a66;background:#f0fdf4">
+            <input type="checkbox" id="useSmartGateToggle" checked onchange="filterCities()">
+            🛡️ اعمال گیت کالیبراسیون هوشمند
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="onlyGoodCitiesToggle" onchange="filterCities()">
+            🔥 شهرهای روی فرم (≥۵۰٪)
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="onlyUsCitiesToggle" onchange="filterCities()">
+            🇺🇸 شهرهای آمریکا
+          </label>
+          <label class="toggle-label" style="color:var(--text-dim)">
+            <input type="checkbox" id="showAllBucketsToggle" onchange="toggleLowPlausibilityBuckets()">
+            نمایش باکت‌های زیر ۵٪
+          </label>
+          <label class="toggle-label" style="border-color:#d9770655">
+            <input type="checkbox" id="hideFragileBucketsToggle" onchange="toggleFragileBuckets()">
+            🛡️ مخفی‌سازی باکت‌های شکننده (&lt;۵۵)
+          </label>
+        </div>
         <div class="guard-mode-bar">
           <span>⚙️ گارد کیفیت سیگنال:</span>
           <select id="signalGuardModeSelect" aria-label="حالت گارد کیفیت سیگنال" class="guard-mode-select" onchange="updateSignalGuardMode(this.value)">
-            <option value="ADVISORY"${guardCfg.mode === 'ADVISORY' ? ' selected' : ''}>🟡 حالت هشدار (Advisory - ایمن)</option>
-            <option value="ENFORCE"${guardCfg.mode === 'ENFORCE' ? ' selected' : ''}>🛡️ حالت مسدودسازی (Enforce)</option>
+            <option value="ADVISORY"${guardCfg.mode === 'ADVISORY' ? ' selected' : ''}>🟡 هشدار ایمن (Advisory)</option>
+            <option value="ENFORCE"${guardCfg.mode === 'ENFORCE' ? ' selected' : ''}>🛡️ مسدودسازی (Enforce)</option>
           </select>
           <span id="guardModeStatus" style="font-size:11px;color:var(--text-dim)"></span>
         </div>
@@ -1526,8 +1597,8 @@ tr:hover td{background:rgba(246,248,251,0.65)}
             <b id="apSlVal" class="ltr-inline" style="font-size:13.5px;color:var(--red)">-</b>
           </div>
           <div style="background:rgba(255,255,255,0.92);border-radius:8px;padding:6px 10px;border:1px solid #16a34a33">
-            <span style="color:var(--text-dim);display:block;font-size:10.5px">🛡️ محافظ‌های آب‌وهوا:</span>
-            <b style="font-size:11px;color:var(--blue)">METAR + فروش 99.5¢ فعال</b>
+            <span style="color:var(--text-dim);display:block;font-size:10.5px">🛡️ محافظ‌های فعال:</span>
+            <b style="font-size:11px;color:var(--blue)">METAR + قفل سود پلکانی + 99.5¢</b>
           </div>
         </div>
       </div>
@@ -2015,6 +2086,21 @@ function openOrderModal(ctx) {
   var simSec = document.getElementById('modalTickSimulatorSection');
   var simRes = document.getElementById('simResultBox');
   if (simRes) simRes.style.display = 'none';
+
+  // Restore rule toggles & thresholds for both edit and create modes
+  document.getElementById('modalAutoExitEnabled').checked = (ctx.autoExitEnabled !== undefined) ? Boolean(ctx.autoExitEnabled) : true;
+  document.getElementById('modalTpEnabled').checked = (ctx.tpEnabled !== undefined) ? Boolean(ctx.tpEnabled) : true;
+  document.getElementById('modalSlEnabled').checked = (ctx.slEnabled !== undefined) ? Boolean(ctx.slEnabled) : true;
+  document.getElementById('modalProfitRatchet').checked = (ctx.profitRatchetEnabled !== undefined) ? Boolean(ctx.profitRatchetEnabled) : true;
+  document.getElementById('modalBreakEvenPct').value = (ctx.breakEvenTriggerPct != null) ? ctx.breakEvenTriggerPct : 15;
+  document.getElementById('modalTrailingEnabled').checked = (ctx.trailingStopEnabled !== undefined) ? Boolean(ctx.trailingStopEnabled) : true;
+  document.getElementById('modalTrailingPct').value = (ctx.trailingOffsetPct != null) ? ctx.trailingOffsetPct : 8;
+  document.getElementById('modalSlConfirmModel').checked = (ctx.slConfirmWithModel !== undefined) ? Boolean(ctx.slConfirmWithModel) : true;
+  document.getElementById('modalMetarStop').checked = (ctx.metarAutoStop !== undefined) ? Boolean(ctx.metarAutoStop) : true;
+  document.getElementById('modalAutoSell99').checked = (ctx.autoSell99c !== undefined) ? Boolean(ctx.autoSell99c) : true;
+  document.getElementById('modalExitPolicy').value = ctx.exitPolicy || 'MARKETABLE_FAK';
+  document.getElementById('modalSlippagePct').value = (ctx.maxSlippagePct != null) ? ctx.maxSlippagePct : 2.0;
+  document.getElementById('modalTickSize').value = String(ctx.tickSize || 0.01);
 
   if (modalState.mode === 'edit') {
     if (simSec) simSec.style.display = 'block';
@@ -2520,7 +2606,8 @@ function computeRelativeTimes() {
     var h = Math.floor(diffMin / 60);
     var m = diffMin % 60;
     var kind = el.getAttribute('data-kind') || '';
-    el.textContent = h + 'h ' + m + 'm ago' + (kind ? (' -- ' + kind) : '');
+    var relText = h > 0 ? (h + ' ساعت و ' + m + ' دقیقه پیش') : (m + ' دقیقه پیش');
+    el.textContent = '(' + relText + (kind ? (' — ' + kind) : '') + ')';
   });
 }
 window.addEventListener('DOMContentLoaded', function() {
@@ -2574,13 +2661,17 @@ export function renderStrategyLabPage(store: WeatherDataStore): string {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WeatherBet -- آزمایشگاه کمّی و استراتژی شهرها</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 * { box-sizing: border-box; }
-:root{--bg:#eef1f6;--surface:#ffffff;--surface-2:#f6f8fb;--border:#dde3ec;--text:#1f2430;--text-dim:#6b7684;--accent:#2563eb;--green:#16a34a;--green-bg:#e8f8ee;--red:#dc2626;--red-bg:#fdeceb;--amber:#b45309;--amber-bg:#fef3e0;--blue:#2563eb;--blue-bg:#eaf1ff;--purple:#9333ea;--purple-bg:#f3e8ff;}
-body{background:var(--bg);color:var(--text);font-family:"Vazirmatn","IRANSans","Segoe UI",Tahoma,Arial,sans-serif;margin:0;padding:0;font-size:14.5px;line-height:1.55;}
-.container{max-width:1280px;margin:0 auto;padding:16px 20px}
-.top-header-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid var(--border);}
-.tab-btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 13px;font-size:12px;font-weight:600;text-decoration:none;display:inline-block}
+:root{--bg:#f1f5f9;--surface:#ffffff;--surface-2:#f8fafc;--border:#e2e8f0;--text:#0f172a;--text-dim:#64748b;--accent:#2563eb;--green:#15803d;--green-bg:#ecfdf5;--red:#dc2626;--red-bg:#fef2f2;--amber:#b45309;--amber-bg:#fffbeb;--blue:#2563eb;--blue-bg:#eff6ff;--purple:#7e22ce;--purple-bg:#faf5ff;}
+body{background:var(--bg);color:var(--text);font-family:"Vazirmatn","Inter","Segoe UI",Tahoma,Arial,sans-serif;margin:0;padding:0;font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1;}
+.container{max-width:1320px;margin:0 auto;padding:18px 20px 32px}
+.top-header-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 18px;margin-bottom:16px;box-shadow:0 1px 3px rgba(15,23,42,0.05);}
+.tab-btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:9px;padding:7px 13px;font-size:12px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:5px}
+.tab-btn:hover{background:#f1f5f9}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:16px}
 .kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px}
 .kpi-title{font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:4px}

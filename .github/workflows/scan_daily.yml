@@ -1,21 +1,5 @@
 # مسیر واقعی: .github/workflows/scan_daily.yml
-#
-# PATCH نهایی: کرون داخلی گیت‌هاب (schedule) حذف شد چون زمان‌بندی این
-# Workflow از این به بعد کاملاً بر عهدهٔ زمان‌بند خارجی (cron-job.org) است
-# که هر روز یک بار (ساعت ۰۲:۲۰ به‌وقت UTC) با فراخوانی workflow_dispatch
-# این Workflow را اجرا می‌کند. اگر کرون داخلی همزمان فعال می‌ماند، این
-# Workflow دوبار در بازه‌های نزدیک به هم اجرا می‌شد.
-#
-# PATCH (رفع CONFLICT مکرر در push): PYTHONDONTWRITEBYTECODE=1 و حذف
-# __pycache__ از git add (فایل‌های .pyc باینری‌اند و در rebase همیشه conflict
-# غیرقابل‌حل می‌سازند)، لغو rebase نیمه‌کاره بعد از هر تلاش ناموفق (تا
-# تلاش‌های بعدی با «unmerged files» الکی شکست نخورند)، docs/.nojekyll و cache
-# برای pip. عمداً به reset --hard نرفتیم: خروجی «اسکن کامل با سایزینگ» نباید
-# دور ریخته شود.
-# PATCH (dead man's switch): checkout پیش‌فرض فقط ۱ کامیت دارد و در آن
-# `git log -- data/locked_signals.json` همیشه زمان همان کامیت را برمی‌گرداند
-# (یعنی هشدار هرگز فعال نمی‌شد). حالا قبل از بررسی، ۱۰۰ کامیت اخیر گرفته می‌شود.
-# بقیهٔ منطق (اسکن کامل، انتشار، پیام تلگرام) تغییری نکرده.
+# اسکن کامل روزانه + ساخت داشبورد تعاملی با موتور TypeScript/Node.js
 
 name: WeatherBet - اسکن روزانه
 
@@ -29,11 +13,6 @@ concurrency:
   group: weatherbot-data-writer
   cancel-in-progress: false
 
-env:
-  # جلوگیری از ساخت __pycache__/*.pyc (فایل باینری که هر اجرا فرق می‌کند و
-  # در rebase/merge همیشه CONFLICT غیرقابل‌حل می‌سازد)
-  PYTHONDONTWRITEBYTECODE: "1"
-
 jobs:
   daily-scan:
     runs-on: ubuntu-latest
@@ -46,20 +25,24 @@ jobs:
           git fetch origin "${{ github.ref_name }}"
           git reset --hard "origin/${{ github.ref_name }}"
 
-      - name: نصب پایتون
-        uses: actions/setup-python@v5
+      - name: نصب Node.js
+        uses: actions/setup-node@v4
         with:
-          python-version: "3.11"
-          cache: pip
+          node-version: "22"
 
       - name: نصب پیش‌نیازها
-        run: pip install -r requirements.txt
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
 
       - name: اجرای یک دور کامل ربات
-        run: python weatherbot_v3.py once
+        run: npm run scan:daily
 
       - name: ساخت داشبورد سادهٔ تعاملی
-        run: python dashboard_simple.py
+        run: npm run build:dashboard
 
       - name: انتشار داشبورد تعاملی در GitHub Pages (بدون تداخل و بدون CONFLICT)
         run: |
@@ -67,9 +50,6 @@ jobs:
           DASHBOARD_FILE="simple-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.html"
           echo "DASHBOARD_FILE=${DASHBOARD_FILE}" >> "$GITHUB_ENV"
 
-          # پشتیبان‌گیری از خروجی‌های اسکن سنگین تا اگر در حین اسکن کامیت جدیدی روی
-          # ریموت آمده بود، بدون git rebase (که روی فایل‌های JSON/HTML همیشه
-          # CONFLICT می‌دهد) خروجی اسکن را مستقیماً روی آخرین نسخهٔ ریموت بنشانیم.
           rm -rf /tmp/scan_backup
           mkdir -p /tmp/scan_backup/data
           cp -a data/. /tmp/scan_backup/data/
@@ -85,7 +65,7 @@ jobs:
             cp data/lock_history.csv docs/lock_history.csv || echo "هنوز CSV ای وجود ندارد"
             touch docs/.nojekyll
             git rm -r -q --cached __pycache__ 2>/dev/null || true
-            git add -A -- . ':(exclude)__pycache__' ':(exclude)*.pyc'
+            git add -A -- . ':(exclude)node_modules' ':(exclude)__pycache__' ':(exclude)*.pyc'
           }
 
           git config user.name "weatherbot-ci"
@@ -110,7 +90,7 @@ jobs:
               if [ -f /tmp/scan_backup/city_calibration_history.json ]; then
                 cp -a /tmp/scan_backup/city_calibration_history.json .
               fi
-              python dashboard_simple.py
+              npm run build:dashboard
               prepare_docs_and_stage
               if git diff --cached --quiet; then
                 PUSHED=true
@@ -156,65 +136,66 @@ jobs:
           DEADMAN_STALE: ${{ steps.deadman.outputs.stale }}
           DEADMAN_HOURS: ${{ steps.deadman.outputs.hours_since_last_lock_update }}
         run: |
-          python - <<'PY'
-          import os, time, requests
-          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-          chat = os.environ.get("TELEGRAM_CHAT_ID", "")
-          gh_repo = os.environ.get("GITHUB_REPOSITORY", "ericlamar008/WeatherBotModifiedV1")
-          owner, repo_name = gh_repo.split("/", 1) if "/" in gh_repo else ("ericlamar008", gh_repo)
-          dash_file = os.environ.get("DASHBOARD_FILE", "simple.html")
+          node - <<'JS'
+          const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+          const chat = (process.env.TELEGRAM_CHAT_ID || '').trim();
+          const ghRepo = process.env.GITHUB_REPOSITORY || 'ericlamar008/WeatherBotModifiedV1';
+          const [owner, repoName] = ghRepo.includes('/') ? ghRepo.split('/', 2) : ['ericlamar008', ghRepo];
+          const dashFile = process.env.DASHBOARD_FILE || 'simple.html';
 
-          # پشتیبانی خودکار از هر دو حالت تنظیمات GitHub Pages:
-          # ۱) اگر Folder روی /docs باشد -> https://{owner}.github.io/{repo_name}/{dash_file}
-          # ۲) اگر Folder روی / (root) باشد -> https://{owner}.github.io/{repo_name}/docs/{dash_file}
-          url_docs_mode = f"https://{owner}.github.io/{repo_name}/{dash_file}"
-          url_root_mode = f"https://{owner}.github.io/{repo_name}/docs/{dash_file}"
+          const urlDocsMode = `https://${owner}.github.io/${repoName}/${dashFile}`;
+          const urlRootMode = `https://${owner}.github.io/${repoName}/docs/${dashFile}`;
 
-          live_link = None
-          for attempt in range(1, 31):
-              for candidate in (url_docs_mode, url_root_mode):
-                  try:
-                      r = requests.head(candidate, timeout=6)
-                      if r.status_code == 200:
-                          live_link = candidate
-                          break
-                  except Exception:
-                      pass
-              if live_link:
-                  print(f"لینک فعال تایید شد (تلاش {attempt}): {live_link}")
-                  break
-              print(f"در انتظار انتشار GitHub Pages (تلاش {attempt} از ۳۰)...")
-              time.sleep(6)
+          async function headOk(url) {
+            try {
+              const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(6000) });
+              return res.status === 200;
+            } catch {
+              return false;
+            }
+          }
 
-          if not live_link:
-              # اگر فایل یکتای جدید هنوز در CDN گیت‌هاب پیجز منتشر نشده بود، به مسیر همیشه فعال simple.html با ضدکش برمی‌گردیم تا هرگز خطای 404 رخ ندهد
-              cb = int(time.time())
-              try:
-                  r = requests.head(f"https://{owner}.github.io/{repo_name}/docs/simple.html", timeout=6)
-                  if r.status_code == 200:
-                      live_link = f"https://{owner}.github.io/{repo_name}/docs/simple.html?t={cb}"
-                  else:
-                      live_link = f"https://{owner}.github.io/{repo_name}/simple.html?t={cb}"
-              except Exception:
-                  live_link = f"https://{owner}.github.io/{repo_name}/simple.html?t={cb}"
+          (async () => {
+            let liveLink = null;
+            for (let attempt = 1; attempt <= 30; attempt++) {
+              for (const candidate of [urlDocsMode, urlRootMode]) {
+                if (await headOk(candidate)) {
+                  liveLink = candidate;
+                  break;
+                }
+              }
+              if (liveLink) {
+                console.log(`لینک فعال تایید شد (تلاش ${attempt}): ${liveLink}`);
+                break;
+              }
+              console.log(`در انتظار انتشار GitHub Pages (تلاش ${attempt} از ۳۰)...`);
+              await new Promise((r) => setTimeout(r, 6000));
+            }
 
-          stale = os.environ.get("DEADMAN_STALE", "false") == "true"
-          hours_since = os.environ.get("DEADMAN_HOURS", "?")
-          warning = (
-              f"\n\n⚠️ هشدار: اسکن ۱۰ دقیقه‌ای قفل‌ها حدود {hours_since} ساعت است commit تازه نداشته -- "
-              f"احتمالاً monitor_locks.yml اجرا نشده."
-          ) if stale else ""
-          text = (
-              "داشبورد امروز آماده است:\n"
-              f"داشبورد تعاملی (قفل): {live_link}"
-              f"{warning}"
-          )
-          if token and chat:
-              requests.post(
-                  f"https://api.telegram.org/bot{token}/sendMessage",
-                  json={"chat_id": chat, "text": text},
-                  timeout=15,
-              )
-          else:
-              print("توکن یا چت آیدی تلگرام تنظیم نشده:", text)
-          PY
+            if (!liveLink) {
+              const cb = Math.floor(Date.now() / 1000);
+              liveLink = (await headOk(`https://${owner}.github.io/${repoName}/docs/simple.html`))
+                ? `https://${owner}.github.io/${repoName}/docs/simple.html?t=${cb}`
+                : `https://${owner}.github.io/${repoName}/simple.html?t=${cb}`;
+            }
+
+            const stale = process.env.DEADMAN_STALE === 'true';
+            const hoursSince = process.env.DEADMAN_HOURS || '?';
+            const warning = stale
+              ? `\n\n⚠️ هشدار: اسکن ۱۰ دقیقه‌ای قفل‌ها حدود ${hoursSince} ساعت است commit تازه نداشته -- احتمالاً monitor_locks.yml اجرا نشده.`
+              : '';
+            const text = `داشبورد امروز آماده است:\nداشبورد تعاملی (قفل): ${liveLink}${warning}`;
+
+            if (token && chat) {
+              const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: chat, text }),
+                signal: AbortSignal.timeout(15000),
+              });
+              console.log('Telegram status:', res.status);
+            } else {
+              console.log('توکن یا چت آیدی تلگرام تنظیم نشده:', text);
+            }
+          })();
+          JS

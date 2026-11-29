@@ -8,7 +8,15 @@
     "start": "tsx server.ts",
     "build": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/engines.test.ts"
+    "test": "tsx --test src/lib/engines.test.ts",
+    "scan:lite": "tsx src/cli/weatherScan.ts lite_scan",
+    "scan:daily": "tsx src/cli/weatherScan.ts once",
+    "scan:prices": "tsx src/cli/weatherScan.ts price_refresh",
+    "monitor:locks": "tsx src/cli/monitorLocks.ts",
+    "build:dashboard": "tsx src/cli/buildDashboard.ts dashboard",
+    "build:strategy": "tsx src/cli/buildDashboard.ts strategy",
+    "report:daily": "tsx src/cli/dailyReport.ts",
+    "locks:process": "tsx src/cli/processLockEvents.ts"
   },
   "dependencies": {
     "@types/express": "^5.0.6",

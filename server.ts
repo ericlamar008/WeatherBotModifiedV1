@@ -26,7 +26,7 @@ app.get(['/', '/simple.html', '/index.html'], (_req: Request, res: Response) => 
   sendHtml(res, renderSimpleDashboard(dataStore));
 });
 
-app.get('/strategy-lab.html', (_req: Request, res: Response) => {
+app.get(['/strategy-lab', '/strategy-lab.html'], (_req: Request, res: Response) => {
   sendHtml(res, renderStrategyLabPage(dataStore));
 });
 
@@ -47,10 +47,11 @@ app.get('/api/account-status', (_req: Request, res: Response) => {
   res.json(getAccountStatus());
 });
 
-app.get('/api/daily-report', (_req: Request, res: Response) => {
+app.get('/api/daily-report', (req: Request, res: Response) => {
+  const dateParam = typeof req.query.date === 'string' ? req.query.date.trim() : undefined;
   res.json({
     ok: true,
-    report: dataStore.buildDailyReportText(),
+    report: dataStore.buildDailyReportText(dateParam),
   });
 });
 

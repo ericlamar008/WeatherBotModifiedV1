@@ -7,6 +7,7 @@ import {
   PositionState,
   SystemHealth,
   buildExitPlan,
+  computeProfitRatchetFloor,
   computeSmartAutopilotParams,
   evaluatePendingEntry,
   evaluateTrigger,
@@ -595,22 +596,25 @@ export class WeatherDataStore {
       sl_price: slEnabled && slPrice != null ? Number(slPrice.toFixed(4)) : null,
       tp_pct: tpPct,
       sl_pct: slPct,
-      trailing_stop_enabled: Boolean(body.trailing_stop_enabled),
+      trailing_stop_enabled:
+        (smartAutopilot ? true : Boolean(body.trailing_stop_enabled)) && autoExitEnabled,
       trailing_offset_pct: Number(body.trailing_offset_pct ?? 8),
       trailing_activation_pct: Number(body.trailing_activation_pct ?? 18),
-      profit_ratchet_enabled: body.profit_ratchet_enabled !== false && autoExitEnabled,
+      profit_ratchet_enabled:
+        (smartAutopilot ? true : body.profit_ratchet_enabled !== false) && autoExitEnabled,
       break_even_trigger_pct: Number(body.break_even_trigger_pct ?? 15),
-      sl_confirm_with_model: body.sl_confirm_with_model !== false && autoExitEnabled,
+      sl_confirm_with_model:
+        (smartAutopilot ? true : body.sl_confirm_with_model !== false) && autoExitEnabled,
       sl_confirm_ticks: Number(body.sl_confirm_ticks ?? 2),
       sl_breach_count: 0,
-      metar_auto_stop: body.metar_auto_stop !== false && autoExitEnabled,
-      auto_sell_99c: body.auto_sell_99c !== false && autoExitEnabled,
+      metar_auto_stop: (smartAutopilot ? true : body.metar_auto_stop !== false) && autoExitEnabled,
+      auto_sell_99c: (smartAutopilot ? true : body.auto_sell_99c !== false) && autoExitEnabled,
       max_slippage_pct: Number(body.max_slippage_pct ?? 2),
       tick_size: Number(body.tick_size ?? 0.01),
       usdc_amount: usdcAmount,
       quantity_shares: quantityShares,
       filled_shares: entryOrderType === EntryOrderType.CONDITIONAL_LIMIT_GTC ? 0 : quantityShares,
-      peak_bid: rawPrice,
+      peak_bid: entryOrderType === EntryOrderType.CONDITIONAL_LIMIT_GTC ? null : Number(entryPrice.toFixed(4)),
       rule_version: 1,
       locked_at: nowIso,
       status: 'open',
@@ -669,6 +673,12 @@ export class WeatherDataStore {
         body.entry_order_type === EntryOrderType.CONDITIONAL_LIMIT_GTC
           ? PositionState.ENTRY_PENDING
           : PositionState.WATCHING;
+      if (body.entry_order_type === EntryOrderType.CONDITIONAL_LIMIT_GTC) {
+        target.peak_bid = null;
+        target.sl_breach_count = 0;
+      } else if (target.peak_bid == null) {
+        target.peak_bid = Number(entryPrice.toFixed(4));
+      }
     }
     if (body.usdc_amount != null) {
       target.usdc_amount = Number(body.usdc_amount);
@@ -682,14 +692,35 @@ export class WeatherDataStore {
     target.sl_price = slEnabled && slPrice != null ? Number(slPrice.toFixed(4)) : null;
     if (body.tp_pct != null) target.tp_pct = Number(body.tp_pct);
     if (body.sl_pct != null) target.sl_pct = Number(body.sl_pct);
-    if (body.trailing_stop_enabled !== undefined) target.trailing_stop_enabled = Boolean(body.trailing_stop_enabled);
+    if (body.trailing_stop_enabled !== undefined) {
+      target.trailing_stop_enabled = Boolean(body.trailing_stop_enabled) && autoExitEnabled;
+    } else if (!autoExitEnabled) {
+      target.trailing_stop_enabled = false;
+    }
     if (body.trailing_offset_pct != null) target.trailing_offset_pct = Number(body.trailing_offset_pct);
-    if (body.profit_ratchet_enabled !== undefined) target.profit_ratchet_enabled = Boolean(body.profit_ratchet_enabled);
+    if (body.trailing_activation_pct != null) target.trailing_activation_pct = Number(body.trailing_activation_pct);
+    if (body.profit_ratchet_enabled !== undefined) {
+      target.profit_ratchet_enabled = Boolean(body.profit_ratchet_enabled) && autoExitEnabled;
+    } else if (!autoExitEnabled) {
+      target.profit_ratchet_enabled = false;
+    }
     if (body.break_even_trigger_pct != null) target.break_even_trigger_pct = Number(body.break_even_trigger_pct);
-    if (body.sl_confirm_with_model !== undefined) target.sl_confirm_with_model = Boolean(body.sl_confirm_with_model);
+    if (body.sl_confirm_with_model !== undefined) {
+      target.sl_confirm_with_model = Boolean(body.sl_confirm_with_model) && autoExitEnabled;
+    } else if (!autoExitEnabled) {
+      target.sl_confirm_with_model = false;
+    }
     if (body.sl_confirm_ticks != null) target.sl_confirm_ticks = Number(body.sl_confirm_ticks);
-    if (body.metar_auto_stop !== undefined) target.metar_auto_stop = Boolean(body.metar_auto_stop);
-    if (body.auto_sell_99c !== undefined) target.auto_sell_99c = Boolean(body.auto_sell_99c);
+    if (body.metar_auto_stop !== undefined) {
+      target.metar_auto_stop = Boolean(body.metar_auto_stop) && autoExitEnabled;
+    } else if (!autoExitEnabled) {
+      target.metar_auto_stop = false;
+    }
+    if (body.auto_sell_99c !== undefined) {
+      target.auto_sell_99c = Boolean(body.auto_sell_99c) && autoExitEnabled;
+    } else if (!autoExitEnabled) {
+      target.auto_sell_99c = false;
+    }
     if (body.exit_policy) target.exit_policy = String(body.exit_policy);
     if (body.max_slippage_pct != null) target.max_slippage_pct = Number(body.max_slippage_pct);
     if (body.tick_size != null) target.tick_size = Number(body.tick_size);
@@ -741,6 +772,9 @@ export class WeatherDataStore {
     error?: string;
     message?: string;
     triggered?: boolean;
+    peakBid?: number | null;
+    ratchetFloor?: number | null;
+    ratchetStage?: string | null;
     decision?: unknown;
     execution?: unknown;
   } {
@@ -837,6 +871,9 @@ export class WeatherDataStore {
       return {
         ok: true,
         triggered: entryDec.action !== 'NONE',
+        peakBid: target.peak_bid ?? null,
+        ratchetFloor: null,
+        ratchetStage: null,
         decision: entryDec,
         message: entryDec.details,
       };
@@ -845,6 +882,18 @@ export class WeatherDataStore {
     const decision = evaluateTrigger(pos, rules, snapshot, SystemHealth.HEALTHY, Date.now());
     target.sl_breach_count = rules.slBreachCount;
     target.peak_bid = rules.peakBid;
+    this.persistLocks();
+
+    const ratchet =
+      rules.autoExitEnabled && rules.profitRatchetEnabled && rules.peakBid != null
+        ? computeProfitRatchetFloor(
+            pos.entryPrice,
+            rules.peakBid,
+            rules.tpEnabled ? rules.tpPrice : null,
+            rules.breakEvenTriggerPct,
+            pos.tickSize,
+          )
+        : { floorPrice: null, stageLabel: null };
 
     if (decision.shouldExit) {
       const plan = buildExitPlan(pos, rules, decision);
@@ -854,6 +903,9 @@ export class WeatherDataStore {
       return {
         ok: true,
         triggered: true,
+        peakBid: rules.peakBid,
+        ratchetFloor: ratchet.floorPrice,
+        ratchetStage: ratchet.stageLabel,
         decision,
         execution: execResult,
         message: `⚡ [${pos.executionMode}] ${decision.details} | اجرا: ${execResult.message}${pctText ? ` (${pctText})` : ''}`,
@@ -863,19 +915,30 @@ export class WeatherDataStore {
     const bidCents = Number((simulatedBid * 100).toFixed(1));
     const entryCents = Number((pos.entryPrice * 100).toFixed(1));
     const pnlPct = entryCents > 0 ? (((bidCents - entryCents) / entryCents) * 100).toFixed(1) : '0.0';
+    const ratchetNote =
+      ratchet.floorPrice != null
+        ? ` | 🔒 قفل سود پلکانی مسلح شد (قله: ${(Number(rules.peakBid) * 100).toFixed(1)}¢ ← کف تضمین‌شده: ${(ratchet.floorPrice * 100).toFixed(1)}¢ — ${ratchet.stageLabel})`
+        : rules.autoExitEnabled && rules.profitRatchetEnabled
+          ? ` | قله فعلی: ${(Number(rules.peakBid ?? simulatedBid) * 100).toFixed(1)}¢ (فعال‌سازی قفل سود از +${rules.breakEvenTriggerPct}%)`
+          : '';
     return {
       ok: true,
       triggered: false,
+      peakBid: rules.peakBid,
+      ratchetFloor: ratchet.floorPrice,
+      ratchetStage: ratchet.stageLabel,
       decision,
       message:
         decision.details !== 'No trigger hit'
-          ? `🛡️ ${decision.details}`
-          : `👁️ در قیمت ${bidCents}¢ (${Number(pnlPct) >= 0 ? '+' : ''}${pnlPct}%) پوزیشن در حالت پایش (WATCHING) باقی می‌ماند.`,
+          ? `🛡️ ${decision.details}${ratchetNote}`
+          : `👁️ در قیمت ${bidCents}¢ (${Number(pnlPct) >= 0 ? '+' : ''}${pnlPct}%) پوزیشن در حالت پایش (WATCHING) باقی می‌ماند.${ratchetNote}`,
     };
   }
 
-  public buildDailyReportText(): string {
+  public buildDailyReportText(targetDate?: string, now: Date = new Date()): string {
     this.ensureLoaded();
+    const reportDate = (targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : formatIranDate(now)) || formatIranDate(now);
+
     const daily = new Map<string, LockRecord[]>();
     for (const l of this.locks) {
       if (!CLOSED_LOCK_STATUSES.has(l.status)) continue;
@@ -886,15 +949,49 @@ export class WeatherDataStore {
       if (arr) arr.push(l);
       else daily.set(localDate, [l]);
     }
-    if (daily.size === 0) {
-      return '📅 گزارش روزانه\n\nهنوز هیچ معامله‌ای بسته نشده -- چیزی برای گزارش نیست.';
+
+    const openLocks = this.locks.filter((l) => l.status === 'open');
+    const locksToday = daily.get(reportDate) || [];
+
+    if (locksToday.length === 0) {
+      const lines: string[] = [
+        `📅 <b>گزارش روزانه — ${reportDate}</b> (به وقت ایران)`,
+        '',
+        '📭 امروز هیچ معاملهٔ بسته‌شده‌ای ثبت نشده است.',
+      ];
+
+      if (openLocks.length > 0) {
+        lines.push('');
+        lines.push(`🔓 <b>پوزیشن‌های باز فعلی (${openLocks.length} مورد):</b>`);
+        for (const ol of openLocks.slice(0, 10)) {
+          const mtype: 'max' | 'min' = ol.market_type === 'min' ? 'min' : 'max';
+          const mkt = this.getMarketByKey(ol.city, ol.date, mtype);
+          const label = this.findBucketLabel(mkt, ol.market_id);
+          const name = getCityName(ol.city);
+          const entryC = toCents(ol.entry_price);
+          const lastC = toCents(ol.last_price ?? ol.entry_price);
+          const { pctInt } = calcCentConsistentPct(ol.entry_price, ol.last_price ?? ol.entry_price);
+          const pctStr = pctInt != null ? `${pctInt >= 0 ? '+' : ''}${pctInt}%` : '0%';
+          const sideTag = ol.side === 'NO' ? ' [NO]' : '';
+          lines.push(` • ${name} (${ol.date}) ${label}${sideTag}: ${entryC ?? '-'}¢ → ${lastC ?? '-'}¢ (${pctStr})`);
+        }
+      } else {
+        lines.push('🔓 در حال حاضر هیچ پوزیشن بازی فعال نیست.');
+      }
+
+      if (daily.size > 0) {
+        const lastClosedDate = [...daily.keys()].sort().pop()!;
+        const lastCount = daily.get(lastClosedDate)?.length || 0;
+        lines.push('');
+        lines.push(`ℹ️ آخرین روز دارای معاملهٔ بسته‌شده: <b>${lastClosedDate}</b> (${lastCount} معامله)`);
+      }
+
+      return lines.join('\n');
     }
 
-    const latestDate = [...daily.keys()].sort().pop()!;
-    const locksToday = daily.get(latestDate)!;
     const byCity = new Map<string, LockRecord[]>();
     for (const l of locksToday) {
-      const k = `${l.city}|${l.date}`;
+      const k = `${l.city}|${l.date}|${l.market_type === 'min' ? 'min' : 'max'}`;
       const arr = byCity.get(k);
       if (arr) arr.push(l);
       else byCity.set(k, [l]);
@@ -906,34 +1003,53 @@ export class WeatherDataStore {
       closed_auto_sl: 'حد ضرر خودکار (SL)',
       closed_auto_metar: 'خروج هوشمند دمای فرودگاه (METAR)',
       closed_auto_trailing: 'تریلینگ استاپ خودکار',
-      closed_manual: 'حذف دستی',
+      closed_auto_ratchet: 'قفل سود پلکانی (Profit Ratchet)',
+      closed_manual: 'خروج دستی',
     };
 
     const pcts: number[] = [];
+    let winCount = 0;
+    let lossCount = 0;
+    let flatCount = 0;
     const cityBlocks: string[] = [];
 
     for (const key of [...byCity.keys()].sort()) {
       const group = byCity.get(key)!;
-      const [city, date] = key.split('|');
+      const [city, date, mtypeRaw] = key.split('|');
+      const isMin = mtypeRaw === 'min';
       const name = getCityName(city);
-      const link = buildPolymarketUrl(city, date, group[0].market_type === 'min');
-      const lines = [`<a href="${link}">${name}</a> — ${date}`];
+      const link = buildPolymarketUrl(city, date, isMin);
+      const kindTag = isMin ? ' ❄️ کمینه' : '';
+      const lines = [`<a href="${link}">${name}</a>${kindTag} — ${date}`];
 
       for (const l of group) {
         const { entryCents, exitCents, pct, pctInt } = calcCentConsistentPct(l.entry_price, l.exit_price);
-        if (pct != null) pcts.push(pct);
-        const mkt = this.getMarketByKey(city, date, l.market_type === 'min' ? 'min' : 'max');
+        if (pct != null) {
+          pcts.push(pct);
+          if (pct > 0) winCount++;
+          else if (pct < 0) lossCount++;
+          else flatCount++;
+        }
+        const mkt = this.getMarketByKey(city, date, isMin ? 'min' : 'max');
         const unitSym = mkt?.unit || '';
         const label = this.findBucketLabel(mkt, l.market_id);
-        const reason = reasonMap[l.status] || 'حذف دستی';
+        const reason =
+          l.latched_exit_reason === 'PROFIT_RATCHET'
+            ? 'قفل سود پلکانی (Profit Ratchet)'
+            : reasonMap[l.status] || 'خروج دستی';
         const entryStr = entryCents != null ? `${entryCents}¢` : '-';
         const exitStr = exitCents != null ? `${exitCents}¢` : '-';
         const pctStr = pctInt != null ? `${pctInt >= 0 ? '+' : ''}${pctInt}%` : '-';
-        const color = (pct ?? 0) >= 0 ? '🟢' : '🔴';
+        const color = (pct ?? 0) > 0 ? '🟢' : (pct ?? 0) < 0 ? '🔴' : '⚪';
+        const sideTag = l.side === 'NO' ? ' [NO]' : '';
 
-        lines.push(` ${color} ${label}: ${entryStr} → ${exitStr} (${pctStr})`);
-        if (mkt?.forecast_mean != null) {
-          lines.push(`    🌡 پیش‌بینی مدل: ${Number(mkt.forecast_mean).toFixed(1)}${unitSym}`);
+        lines.push(` ${color} ${label}${sideTag}: ${entryStr} → ${exitStr} (${pctStr})`);
+        const actualTemp = l.actual_temp ?? mkt?.actual_temp;
+        if (mkt?.forecast_mean != null || actualTemp != null) {
+          const tempParts: string[] = [];
+          if (mkt?.forecast_mean != null) tempParts.push(`مدل: ${Number(mkt.forecast_mean).toFixed(1)}${unitSym}`);
+          if (actualTemp != null) tempParts.push(`واقعی: ${Number(actualTemp).toFixed(1)}${unitSym}`);
+          lines.push(`    🌡 ${tempParts.join(' | ')}`);
         }
         lines.push(`    ⏱ ${formatIranTimeRange(l.locked_at, l.closed_at)} (${reason})`);
       }
@@ -941,9 +1057,15 @@ export class WeatherDataStore {
     }
 
     const avgPct = pcts.length > 0 ? pcts.reduce((a, b) => a + b, 0) / pcts.length : 0;
-    const sign = avgPct >= 0 ? '🟢' : '🔴';
-    const header = `📅 گزارش روزانه — ${latestDate}\n\n${sign} برآیند کل: ${avgPct >= 0 ? '+' : ''}${avgPct.toFixed(1)}% (${locksToday.length} معامله)`;
-    return `${header}\n\n${cityBlocks.join('\n\n')}`;
+    const sign = avgPct > 0 ? '🟢' : avgPct < 0 ? '🔴' : '⚪';
+    const recordParts = [`${winCount} برد`, `${lossCount} باخت`];
+    if (flatCount > 0) recordParts.push(`${flatCount} سر‌به‌سر`);
+    const openFooter =
+      openLocks.length > 0 ? `\n\n🔓 پوزیشن‌های باز فعلی: <b>${openLocks.length}</b> مورد` : '';
+    const header =
+      `📅 <b>گزارش روزانه — ${reportDate}</b> (به وقت ایران)\n\n` +
+      `${sign} میانگین برآیند: <b>${avgPct >= 0 ? '+' : ''}${avgPct.toFixed(1)}%</b> (${locksToday.length} معامله | ${recordParts.join(' • ')})`;
+    return `${header}\n\n${cityBlocks.join('\n\n')}${openFooter}`;
   }
 }
 
