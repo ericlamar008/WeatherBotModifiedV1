@@ -7,8 +7,8 @@
   "market_type": "min",
   "created_at": "2026-11-27T02:20:55.972837+00:00",
   "committed_allocation": null,
-  "hours_left": 0.7,
-  "time_status": "local_day_open",
+  "hours_left": 0,
+  "time_status": "awaiting_settlement",
   "local_day_end_utc": "2026-11-28T15:00:00+00:00",
   "event_end_date": "2026-11-28T12:00:00Z",
   "last_scan": "2026-11-28T02:20:51.928553+00:00",
@@ -22,7 +22,7 @@
     "gem": 9.5
   },
   "model_spread": 0.995,
-  "observed_intraday_temp": 9.0,
+  "observed_intraday_temp": 9,
   "resolve_source_info": {
     "source_code": "wunderground",
     "station": "RJTT",
@@ -32,7 +32,7 @@
     "forecast_temp": 8.7,
     "rounded_temp": 9,
     "baseline_temp": 9.7,
-    "temp_change": -1.0,
+    "temp_change": -1,
     "temp_pct_change": -10.3,
     "target_bucket": "9°C",
     "gap_vs_bot": -1.8,
@@ -43,50 +43,50 @@
       "question": "Will the lowest temperature in Tokyo be 7°C or below on November 28?",
       "market_id": "7364241",
       "range": [
-        -999.0,
-        7.0
+        -999,
+        7
       ],
-      "yes_price": 0.0,
-      "no_price": 0.9995,
+      "yes_price": 0,
+      "no_price": 1,
       "best_bid": null,
-      "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 397.0,
-      "spread": 0.0,
+      "best_ask": null,
+      "bid_ask_spread": 0,
+      "volume": 397,
+      "spread": 0,
       "yes_token_id": "67572373035843122240087130926088505791702234420716135237096793314171475801252",
       "no_token_id": "49090496928020892470546903537088940959576989965332254351932856061445128622807",
       "model_prob": 0.2788,
       "intraday_eliminated": false,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
       "belief_prob": 0.1812,
       "ev": 361.8,
       "kelly": 0.0452,
       "swing_edge": 0.2788,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.2788,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
       "scan6h_model_prob": 0.2788,
       "prev_10m_model_prob": 0.2788,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
       "prev_model_prob": 0.2788,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.001,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T04:07:31Z",
@@ -335,91 +335,91 @@
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.2788,
           "bid": null,
           "ask": 0.001
@@ -430,50 +430,50 @@
       "question": "Will the lowest temperature in Tokyo be 8°C on November 28?",
       "market_id": "7364244",
       "range": [
-        8.0,
-        8.0
+        8,
+        8
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 649.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 649,
+      "spread": 0,
       "yes_token_id": "2751422723371419512357709937744159713178763605353792233788449470641212164216",
       "no_token_id": "99784023163269844696785299512095322409056208247162130217679932498086793785239",
       "model_prob": 0.315,
       "intraday_eliminated": false,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
       "belief_prob": 0.2048,
       "ev": 408.8,
       "kelly": 0.0511,
       "swing_edge": 0.315,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.315,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
       "scan6h_model_prob": 0.315,
       "prev_10m_model_prob": 0.315,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
       "prev_model_prob": 0.315,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0025,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T04:17:30Z",
@@ -722,91 +722,91 @@
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
+          "p": 0,
           "mp": 0.315,
           "bid": null,
           "ask": 0.001
@@ -817,50 +817,50 @@
       "question": "Will the lowest temperature in Tokyo be 9°C on November 28?",
       "market_id": "7364246",
       "range": [
-        9.0,
-        9.0
+        9,
+        9
       ],
-      "yes_price": 1.0,
+      "yes_price": 1,
       "no_price": 0.0005,
       "best_bid": 0.999,
-      "best_ask": 1.0,
-      "bid_ask_spread": 0.0,
-      "volume": 1289.0,
+      "best_ask": 1,
+      "bid_ask_spread": 0,
+      "volume": 1289,
       "spread": 0.001,
       "yes_token_id": "31576338007952831666298401744914532933039092386892303234287414547126744697150",
       "no_token_id": "65281159101470678099585844125747791315011718013626765237357159988930158432767",
       "model_prob": 0.4063,
       "intraday_eliminated": false,
       "side": "YES",
-      "ask": 1.0,
-      "effective_ask": 1.0,
-      "market_prob": 1.0,
+      "ask": 1,
+      "effective_ask": 1,
+      "market_prob": 1,
       "belief_prob": 0.6141,
-      "ev": 0.0,
-      "kelly": 0.0,
+      "ev": 0,
+      "kelly": 0,
       "swing_edge": -0.5937,
       "swing_upside_pct": -59.4,
       "sell_value": 0.999,
       "prev_scan6h_model_prob": 0.4063,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
       "scan6h_model_prob": 0.4063,
       "prev_10m_model_prob": 0.4063,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
       "prev_model_prob": 0.4063,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 1.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 1,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.9925,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.9995,
-      "prev_yes_price": 1.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 1,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
@@ -937,266 +937,266 @@
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.9925,
           "mp": 0.4063,
           "bid": 0.985,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.9995,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 1.0,
+          "p": 1,
           "mp": 0.4063,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         }
       ]
     },
@@ -1204,384 +1204,384 @@
       "question": "Will the lowest temperature in Tokyo be 10°C on November 28?",
       "market_id": "7364248",
       "range": [
-        10.0,
-        10.0
+        10,
+        10
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 3507.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 3507,
+      "spread": 0,
       "yes_token_id": "75992577764961990326588937283231518100047652715086503471802301200510842548208",
       "no_token_id": "49994902726769591656889599210591937321755830446184358387005193834073650704132",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
-      "belief_prob": 0.0,
-      "ev": -1.0,
-      "kelly": 0.0,
-      "swing_edge": 0.0,
-      "swing_upside_pct": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
+      "belief_prob": 0,
+      "ev": -1,
+      "kelly": 0,
+      "swing_edge": 0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -1591,384 +1591,384 @@
       "question": "Will the lowest temperature in Tokyo be 11°C on November 28?",
       "market_id": "7364250",
       "range": [
-        11.0,
-        11.0
+        11,
+        11
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 3886.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 3886,
+      "spread": 0,
       "yes_token_id": "28737794863566154457505721842639536202300305097238636080895064510092015994631",
       "no_token_id": "61255556062740243699041378017252950940332737927713287111997991397348468158620",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
-      "belief_prob": 0.0,
-      "ev": -1.0,
-      "kelly": 0.0,
-      "swing_edge": 0.0,
-      "swing_upside_pct": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
+      "belief_prob": 0,
+      "ev": -1,
+      "kelly": 0,
+      "swing_edge": 0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -1978,384 +1978,384 @@
       "question": "Will the lowest temperature in Tokyo be 12°C on November 28?",
       "market_id": "7364253",
       "range": [
-        12.0,
-        12.0
+        12,
+        12
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 2139.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 2139,
+      "spread": 0,
       "yes_token_id": "20207434875344528440601366726315268447757492409884396656853284997015441697179",
       "no_token_id": "66634607578893566164889501483735199340924596845350018978583022947955824972100",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
-      "belief_prob": 0.0,
-      "ev": -1.0,
-      "kelly": 0.0,
-      "swing_edge": 0.0,
-      "swing_upside_pct": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
+      "belief_prob": 0,
+      "ev": -1,
+      "kelly": 0,
+      "swing_edge": 0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -2365,384 +2365,384 @@
       "question": "Will the lowest temperature in Tokyo be 13°C on November 28?",
       "market_id": "7364255",
       "range": [
-        13.0,
-        13.0
+        13,
+        13
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 1663.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 1663,
+      "spread": 0,
       "yes_token_id": "103775085456835772321966986022470557958446660893856581073324656079226676967718",
       "no_token_id": "37206539091858414441659974753130285329338179512420153489307713215854454805561",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
-      "belief_prob": 0.0,
-      "ev": -1.0,
-      "kelly": 0.0,
-      "swing_edge": 0.0,
-      "swing_upside_pct": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
+      "belief_prob": 0,
+      "ev": -1,
+      "kelly": 0,
+      "swing_edge": 0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -2752,384 +2752,384 @@
       "question": "Will the lowest temperature in Tokyo be 14°C on November 28?",
       "market_id": "7364257",
       "range": [
-        14.0,
-        14.0
+        14,
+        14
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 368.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 368,
+      "spread": 0,
       "yes_token_id": "86529731835596008314342770502317468217025072230678940201582204429645085680370",
       "no_token_id": "81929098990683683992600009084842583774610034995408459972461760073415823984850",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
-      "belief_prob": 0.0,
-      "ev": -1.0,
-      "kelly": 0.0,
-      "swing_edge": 0.0,
-      "swing_upside_pct": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
+      "belief_prob": 0,
+      "ev": -1,
+      "kelly": 0,
+      "swing_edge": 0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -3139,384 +3139,384 @@
       "question": "Will the lowest temperature in Tokyo be 15°C on November 28?",
       "market_id": "7364262",
       "range": [
-        15.0,
-        15.0
+        15,
+        15
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 191.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 191,
+      "spread": 0,
       "yes_token_id": "15148109885616306719903916955004583730259783824606635999350572833739554582719",
       "no_token_id": "23187460848095907887059169230964589387716074780267665133043984348707280096309",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
-      "belief_prob": 0.0,
-      "ev": -1.0,
-      "kelly": 0.0,
-      "swing_edge": 0.0,
-      "swing_upside_pct": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
+      "belief_prob": 0,
+      "ev": -1,
+      "kelly": 0,
+      "swing_edge": 0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -3526,384 +3526,384 @@
       "question": "Will the lowest temperature in Tokyo be 16°C on November 28?",
       "market_id": "7364265",
       "range": [
-        16.0,
-        16.0
+        16,
+        16
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 181.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 181,
+      "spread": 0,
       "yes_token_id": "72041399271203639362065903484545506963870191172372797861544116168310821596566",
       "no_token_id": "83071157260757722374548069971139105522262167241254963085259157959851158272900",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
-      "belief_prob": 0.0,
-      "ev": -1.0,
-      "kelly": 0.0,
-      "swing_edge": 0.0,
-      "swing_upside_pct": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
+      "belief_prob": 0,
+      "ev": -1,
+      "kelly": 0,
+      "swing_edge": 0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -3913,384 +3913,384 @@
       "question": "Will the lowest temperature in Tokyo be 17°C or higher on November 28?",
       "market_id": "7364268",
       "range": [
-        17.0,
-        999.0
+        17,
+        999
       ],
-      "yes_price": 0.0,
+      "yes_price": 0,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 220.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 220,
+      "spread": 0,
       "yes_token_id": "50462298761334731154494413976249449450821107605177387743110065001475118352893",
       "no_token_id": "57421799955167628975395267347654548019809861233169516257672442378357091343901",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
-      "ask": 0.0,
-      "effective_ask": 0.0,
-      "market_prob": 0.0,
-      "belief_prob": 0.0,
-      "ev": -1.0,
-      "kelly": 0.0,
-      "swing_edge": 0.0,
-      "swing_upside_pct": 0.0,
+      "ask": 0,
+      "effective_ask": 0,
+      "market_prob": 0,
+      "belief_prob": 0,
+      "ev": -1,
+      "kelly": 0,
+      "swing_edge": 0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
-      "prev_10m_yes_price": 0.0,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
+      "prev_10m_yes_price": 0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
       "yes_price_6h_change": -0.0005,
       "yes_price_6h_pct_change": -0.1,
       "scan6h_yes_price": 0.0005,
-      "prev_yes_price": 0.0,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "prev_yes_price": 0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:40Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:47Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:02Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:39Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:45Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:36Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:35Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:33Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:34Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
-          "p": 0.0,
-          "mp": 0.0,
+          "p": 0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -4302,8 +4302,8 @@
       "market_id": "7364246",
       "question": "Will the lowest temperature in Tokyo be 9°C on November 28?",
       "range": [
-        9.0,
-        9.0
+        9,
+        9
       ],
       "side": "YES",
       "price": 0.9995,
@@ -4311,15 +4311,15 @@
       "ev": -0.3858,
       "market_prob": 0.9995,
       "role": "main_signal",
-      "units": 30.0,
+      "units": 30,
       "sell_value": 0.999
     }
   ],
-  "total_allocated_units": 30.0,
+  "total_allocated_units": 30,
   "portfolio_score": -0.15385,
   "worst_case_loss_frac": 0.3,
   "best_case_pnl_units": 0.02,
-  "worst_case_pnl_units": -30.0,
+  "worst_case_pnl_units": -30,
   "success_probability": 0.5684,
   "confidence": 0.9974,
   "balance_units": 100,
