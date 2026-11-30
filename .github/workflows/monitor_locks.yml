@@ -70,7 +70,8 @@ jobs:
             fi
 
             git rm -r -q --cached __pycache__ 2>/dev/null || true
-            git add -A -- . ':(exclude)node_modules' ':(exclude)__pycache__' ':(exclude)*.pyc'
+            git rm -r -q --cached node_modules 2>/dev/null || true
+            git add -A -- data docs simple.html
 
             if git diff --cached --quiet; then
               echo "چیزی برای کامیت نبود -- احتمالاً یک اجرای دیگر همین لحظه را قبلاً پردازش کرده."
@@ -80,7 +81,7 @@ jobs:
 
             git commit -m "بروزرسانی اسکن ۱۰ دقیقه‌ای قفل‌ها"
 
-            if git push; then
+            if git push origin "HEAD:${{ github.ref_name }}"; then
               PUSHED=true
               break
             fi

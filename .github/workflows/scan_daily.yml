@@ -65,7 +65,11 @@ jobs:
             cp data/lock_history.csv docs/lock_history.csv || echo "هنوز CSV ای وجود ندارد"
             touch docs/.nojekyll
             git rm -r -q --cached __pycache__ 2>/dev/null || true
-            git add -A -- . ':(exclude)node_modules' ':(exclude)__pycache__' ':(exclude)*.pyc'
+            git rm -r -q --cached node_modules 2>/dev/null || true
+            git add -A -- data docs simple.html
+            if [ -f city_calibration_history.json ]; then
+              git add -- city_calibration_history.json
+            fi
           }
 
           git config user.name "weatherbot-ci"

@@ -74,7 +74,8 @@ jobs:
 
           stage_all() {
             git rm -r -q --cached __pycache__ 2>/dev/null || true
-            git add -A -- . ':(exclude)node_modules' ':(exclude)__pycache__' ':(exclude)*.pyc'
+            git rm -r -q --cached node_modules 2>/dev/null || true
+            git add -A -- data docs simple.html
           }
 
           republish_docs() {
