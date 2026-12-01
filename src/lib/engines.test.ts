@@ -825,4 +825,106 @@ describe('Accuracy Upgrade & Intraday METAR Nowcast Engine', () => {
   });
 });
 
+describe('GitHub Pages Static Mode & Lock Event Regressions', () => {
+  it('parses raw JSON, fenced JSON, and key:value GitHub Issue payloads cleanly', async () => {
+    const { parseIssuePayload } = await import('../cli/processLockEvents');
+
+    const raw = parseIssuePayload(
+      '{"mode":"create","city":"chicago","date":"2026-12-02","market_id":"7305079|tok_abc","price":0.45,"profit_ratchet_enabled":true,"trailing_stop_enabled":false}',
+    );
+    assert.equal(raw.city, 'chicago');
+    assert.equal(raw.market_id, '7305079|tok_abc');
+    assert.equal(raw.price, 0.45);
+    assert.equal(raw.trailing_stop_enabled, false);
+
+    const fenced = parseIssuePayload('```json\n{"city":"ankara","date":"2026-12-02","market_id":"999"}\n```');
+    assert.equal(fenced.city, 'ankara');
+    assert.equal(fenced.market_id, '999');
+
+    const kv = parseIssuePayload('city: istanbul\ndate: 2026-12-02\nmarket_id: 12345\nprice: 0.32\ntrailing_stop_enabled: false');
+    assert.equal(kv.city, 'istanbul');
+    assert.equal(kv.market_id, '12345');
+    assert.equal(kv.price, 0.32);
+    assert.equal(kv.trailing_stop_enabled, false);
+  });
+
+  it('respects explicit false rule toggles in createLock and handles market_id|tokenId in unlockPosition', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { WeatherDataStore } = await import('./dataStore');
+
+    const locksFile = path.join(process.cwd(), 'data', 'locked_signals.json');
+    const backup = fs.existsSync(locksFile) ? fs.readFileSync(locksFile, 'utf-8') : null;
+
+    try {
+      const store = new WeatherDataStore();
+      store.reload();
+      const testMarketId = '__unit_test_999999__';
+
+      const created = store.createLock({
+        city: 'chicago',
+        date: '2029-12-31',
+        market_id: `${testMarketId}|tok_xyz_test`,
+        side: 'YES',
+        price: 0.45,
+        tp_price: 0.6,
+        sl_price: 0.35,
+        smart_autopilot: true,
+        profit_ratchet_enabled: true,
+        break_even_trigger_pct: 15,
+        sl_confirm_with_model: false,
+        trailing_stop_enabled: false,
+        force_override: true,
+      });
+      assert.equal(created.ok, true);
+      assert.equal(created.lock?.market_id, testMarketId);
+      assert.equal(created.lock?.token_id, 'tok_xyz_test');
+      assert.equal(created.lock?.profit_ratchet_enabled, true);
+      assert.equal(created.lock?.sl_confirm_with_model, false, 'explicit false sl_confirm_with_model must be respected');
+      assert.equal(created.lock?.trailing_stop_enabled, false, 'explicit false trailing_stop_enabled must be respected');
+
+      // Unlocking with legacy market_id|token_id format must succeed
+      const unlocked = store.unlockPosition({
+        city: 'chicago',
+        date: '2029-12-31',
+        market_id: `${testMarketId}|tok_xyz_test`,
+      });
+      assert.equal(unlocked.ok, true);
+      assert.equal(unlocked.lock?.status, 'closed_manual');
+    } finally {
+      if (backup !== null) {
+        fs.writeFileSync(locksFile, backup, 'utf-8');
+      }
+    }
+  });
+
+  it('renders GitHub Pages-compatible relative links and static fallbacks without window.open/alert', async () => {
+    const { dataStore } = await import('./dataStore');
+    const { renderSimpleDashboard, renderStrategyLabPage } = await import('./dashboardRenderer');
+    dataStore.reload();
+
+    const simpleHtml = renderSimpleDashboard(dataStore);
+    assert.ok(simpleHtml.includes('href="strategy-lab.html"'), 'must use relative strategy-lab.html link');
+    assert.ok(simpleHtml.includes('href="lock_history.csv"'), 'must use relative lock_history.csv link');
+    assert.ok(simpleHtml.includes('href="accuracy_report.csv"'), 'must use relative accuracy_report.csv link');
+    assert.ok(!simpleHtml.includes('href="/strategy-lab.html"'), 'must NOT have root-absolute /strategy-lab.html');
+    assert.ok(!simpleHtml.includes('href="/lock_history.csv"'), 'must NOT have root-absolute /lock_history.csv');
+    assert.ok(!simpleHtml.includes('href="/data/accuracy_report.csv"'), 'must NOT have root-absolute /data/accuracy_report.csv');
+    assert.ok(simpleHtml.includes('function isStaticGitHubPages()'));
+    assert.ok(simpleHtml.includes('function safeParseJsonResponse('));
+    assert.ok(simpleHtml.includes('function submitOrderViaGitHubIssue('));
+    assert.ok(simpleHtml.includes('function quickLockViaGitHubIssue('));
+    assert.ok(simpleHtml.includes('function unlockViaGitHubIssue('));
+    assert.ok(simpleHtml.includes('function evaluateTickClientSide('));
+    assert.ok(simpleHtml.includes('function fetchDirectClobOrderbook('));
+    assert.ok(!simpleHtml.includes('window.open('), 'must NOT use window.open');
+    assert.ok(!simpleHtml.includes('window.alert('), 'must NOT use window.alert');
+
+    const stratHtml = renderStrategyLabPage(dataStore);
+    assert.ok(stratHtml.includes('href="simple.html"'), 'Strategy Lab back link must be relative simple.html');
+    assert.ok(!stratHtml.includes('href="/"'), 'Strategy Lab must NOT use root-absolute href="/"');
+  });
+});
+
+
 

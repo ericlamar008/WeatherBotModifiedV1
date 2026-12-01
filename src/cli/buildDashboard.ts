@@ -22,7 +22,7 @@ function buildStrategyTelegramSummary(): string {
   const bt = dataStore.getHistoricalGateBacktest();
   const nowIran = formatIranDateTime(new Date());
 
-  const openLocks = locks.filter((l) => l.status === 'active' || l.status === 'pending_entry').length;
+  const openLocks = locks.filter((l) => l.status === 'open').length;
   const closedLocks = locks.filter((l) => CLOSED_LOCK_STATUSES.has(l.status)).length;
 
   const sortedProfiles = [...profiles].sort((a, b) => b.recent_hit_pct - a.recent_hit_pct);
@@ -84,10 +84,15 @@ function main(): void {
     const html = renderSimpleDashboard(dataStore);
     fs.writeFileSync(path.join(ROOT_DIR, 'simple.html'), html, 'utf8');
     fs.writeFileSync(path.join(DOCS_DIR, 'simple.html'), html, 'utf8');
+    fs.writeFileSync(path.join(DOCS_DIR, 'index.html'), html, 'utf8');
     const csv = dataStore.buildHistoryCsv();
     fs.writeFileSync(path.join(DATA_DIR, 'lock_history.csv'), csv, 'utf8');
     fs.writeFileSync(path.join(DOCS_DIR, 'lock_history.csv'), csv, 'utf8');
-    console.log(`[buildDashboard] Wrote simple.html (${html.length} bytes) & docs/lock_history.csv`);
+    const accCsvPath = dataStore.getAccuracyCsvPath();
+    if (fs.existsSync(accCsvPath)) {
+      fs.copyFileSync(accCsvPath, path.join(DOCS_DIR, 'accuracy_report.csv'));
+    }
+    console.log(`[buildDashboard] Wrote simple.html, docs/index.html (${html.length} bytes) & CSV exports`);
   }
 
   if (mode === 'all' || mode === 'strategy') {

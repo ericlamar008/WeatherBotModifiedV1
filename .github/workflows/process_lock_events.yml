@@ -61,9 +61,11 @@ jobs:
           npm run build:dashboard || true
           mkdir -p docs
           cp simple.html docs/simple.html 2>/dev/null || true
+          cp simple.html docs/index.html 2>/dev/null || true
           cp data/lock_history.csv docs/lock_history.csv 2>/dev/null || true
+          cp data/accuracy_report.csv docs/accuracy_report.csv 2>/dev/null || true
 
-          git add data/locked_signals.json data/lock_history.csv simple.html docs/simple.html docs/lock_history.csv
+          git add -A -- data docs simple.html
 
           if git diff --cached --quiet; then
             echo "تغییری در داده‌های قفل نبود -- چیزی برای کامیت نیست."
@@ -88,8 +90,10 @@ jobs:
               npm run build:dashboard || true
               mkdir -p docs
               cp simple.html docs/simple.html 2>/dev/null || true
+              cp simple.html docs/index.html 2>/dev/null || true
               cp data/lock_history.csv docs/lock_history.csv 2>/dev/null || true
-              git add data/locked_signals.json data/lock_history.csv simple.html docs/simple.html docs/lock_history.csv
+              cp data/accuracy_report.csv docs/accuracy_report.csv 2>/dev/null || true
+              git add -A -- data docs simple.html
               if git diff --cached --quiet; then
                 PUSHED=true
                 break

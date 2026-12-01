@@ -290,6 +290,21 @@ function bucketTableHtml(
         const lExec = lockObj?.execution_mode || 'SHADOW';
         const lOtype = lockObj?.entry_order_type || 'IMMEDIATE_MARKETABLE';
         const lAuto = lockObj?.smart_autopilot !== false ? 'true' : 'false';
+        const lAutoExit = lockObj?.auto_exit_enabled !== false ? 'true' : 'false';
+        const lTpEn = lockObj?.tp_enabled !== false ? 'true' : 'false';
+        const lSlEn = lockObj?.sl_enabled !== false ? 'true' : 'false';
+        const lRatchetEn = lockObj?.profit_ratchet_enabled !== false ? 'true' : 'false';
+        const lBreakEven = Number(lockObj?.break_even_trigger_pct ?? 15);
+        const lTrailEn = lockObj?.trailing_stop_enabled ? 'true' : 'false';
+        const lTrailOff = Number(lockObj?.trailing_offset_pct ?? 8);
+        const lTrailAct = Number(lockObj?.trailing_activation_pct ?? 18);
+        const lSlConf = lockObj?.sl_confirm_with_model !== false ? 'true' : 'false';
+        const lMetarStop = lockObj?.metar_auto_stop !== false ? 'true' : 'false';
+        const lSell99 = lockObj?.auto_sell_99c !== false ? 'true' : 'false';
+        const lExitPol = lockObj?.exit_policy || 'MARKETABLE_FAK';
+        const lSlip = Number(lockObj?.max_slippage_pct ?? 2);
+        const lTick = Number(lockObj?.tick_size ?? 0.01);
+        const lPeakJs = lockObj?.peak_bid != null ? Number(lockObj.peak_bid).toFixed(4) : 'null';
 
         const editCall =
           `openOrderModal({mode:'edit',city:'${escapeJsStr(citySlug)}',cityName:'${escapeJsStr(cityName)}',` +
@@ -297,7 +312,12 @@ function bucketTableHtml(
           `noTokenId:'${escapeJsStr(noToken)}',side:'${escapeJsStr(lSide)}',yesPrice:${yesPrice.toFixed(4)},` +
           `entryPrice:${lEntry.toFixed(4)},existingTpPrice:${lTp.toFixed(4)},existingSlPrice:${lSl.toFixed(4)},` +
           `usdcAmount:${lUsdc},executionMode:'${escapeJsStr(lExec)}',entryOrderType:'${escapeJsStr(lOtype)}',` +
-          `smartAutopilot:${lAuto},label:'${escapeJsStr(label)}',marketType:'${marketType}',` +
+          `smartAutopilot:${lAuto},autoExitEnabled:${lAutoExit},tpEnabled:${lTpEn},slEnabled:${lSlEn},` +
+          `profitRatchetEnabled:${lRatchetEn},breakEvenTriggerPct:${lBreakEven},trailingStopEnabled:${lTrailEn},` +
+          `trailingOffsetPct:${lTrailOff},trailingActivationPct:${lTrailAct},slConfirmWithModel:${lSlConf},` +
+          `metarAutoStop:${lMetarStop},autoSell99c:${lSell99},exitPolicy:'${escapeJsStr(lExitPol)}',` +
+          `maxSlippagePct:${lSlip},tickSize:${lTick},peakBid:${lPeakJs},` +
+          `label:'${escapeJsStr(label)}',marketType:'${marketType}',` +
           `modelProb:${mpJs},beliefProb:${bpJs},ev:${evJs}${healthCtxFields}})`;
         const unlockCall = `unlockBucket('${escapeJsStr(citySlug)}','${escapeJsStr(cityName)}','${escapeJsStr(date)}','${escapeJsStr(marketId)}','${escapeJsStr(label)}')`;
 
@@ -1093,7 +1113,7 @@ function buildAccuracyTabHtml(store: WeatherDataStore, profiles: Map<string, Cit
     <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:16px">
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
         <h2 style="margin:0;border:none;padding:0">🛡️ جدول رتبه‌بندی فرم اخیر شهرها و گیت کالیبراسیون هوشمند (Champion-Challenger 14d)</h2>
-        <a class="download-btn" style="background:var(--blue);color:#fff;border-color:var(--blue)" href="/data/accuracy_report.csv" download="accuracy_report.csv">⬇ دانلود CSV دقت</a>
+        <a class="download-btn" style="background:var(--blue);color:#fff;border-color:var(--blue)" href="accuracy_report.csv" download="accuracy_report.csv">⬇ دانلود CSV دقت</a>
       </div>
       <div class="kpi-grid">
         <div class="kpi-card">
@@ -1422,7 +1442,7 @@ tr:hover td{background:rgba(246,248,251,0.65)}
     <nav class="nav-tabs" aria-label="ناوبری داشبورد">
       <button type="button" id="tabBtnSimple" class="tab-btn active-blue" onclick="switchTab('simple')">داشبورد ساده (Simple)</button>
       <button type="button" id="tabBtnAccuracy" class="tab-btn" onclick="switchTab('accuracy')">📊 دقت شهرها و کالیبراسیون هوشمند</button>
-      <a href="/strategy-lab.html" class="tab-btn" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe;text-decoration:none">🔬 آزمایشگاه کمّی و استراتژی شهرها</a>
+      <a href="strategy-lab.html" class="tab-btn" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe;text-decoration:none">🔬 آزمایشگاه کمّی و استراتژی شهرها</a>
       <button type="button" id="refreshBtn" class="refresh-btn" onclick="refreshDashboardNow()">↻ بروزرسانی</button>
     </nav>
   </header>
@@ -1491,7 +1511,7 @@ tr:hover td{background:rgba(246,248,251,0.65)}
           <select id="historyDateFilter" aria-label="فیلتر تاریخ تاریخچه" onchange="filterHistory()"><option value="">همهٔ تاریخ‌ها</option>${history.dateOptions}</select>
           <button type="button" id="clearHistoryFilterBtn" onclick="clearHistoryFilters()" style="display:none;background:#f6f8fb;border:1px solid var(--border);border-radius:10px;padding:7px 12px;font-size:12px;color:var(--text-dim);cursor:pointer;font-family:inherit">✕ پاک کردن فیلتر</button>
         </div>
-        <a class="download-btn" href="/lock_history.csv" download="lock_history.csv">⬇ دانلود CSV کامل</a>
+        <a class="download-btn" href="lock_history.csv" download="lock_history.csv">⬇ دانلود CSV کامل</a>
       </div>
       <div class="table-scroll">
         ${history.tableHtml}
@@ -1526,7 +1546,7 @@ tr:hover td{background:rgba(246,248,251,0.65)}
     <div class="modal-account-bar">
       <div>
         <b style="color:var(--text)">🦊 وضعیت حساب پلی‌مارکت (MetaMask):</b>
-        <span style="color:var(--blue);font-weight:600">آماده اجرا در حالت SHADOW (پایش زندهٔ اوردربوک در سرور محلی)</span>
+        <span id="modalAccountStatusText" style="color:var(--blue);font-weight:600">آماده اجرا در حالت SHADOW (پایش زندهٔ اوردربوک در سرور محلی)</span>
       </div>
       <div class="ltr-inline" style="font-size:11px;color:var(--text-dim)">Chain: Polygon (137) • Auto-Exit Engine Ready</div>
     </div>
@@ -1862,6 +1882,93 @@ tr:hover td{background:rgba(246,248,251,0.65)}
 </div>
 
 <script>
+var GITHUB_REPO = '${escapeJsStr(GITHUB_REPO)}';
+function isStaticGitHubPages() {
+  if (window.__FORCE_STATIC_GH_PAGES__) return true;
+  var host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+  var proto = (window.location && window.location.protocol) ? window.location.protocol.toLowerCase() : '';
+  return host.indexOf('github.io') !== -1 || proto === 'file:';
+}
+function safeParseJsonResponse(r) {
+  return r.text().then(function(txt) {
+    var ct = (r.headers && r.headers.get) ? (r.headers.get('content-type') || '') : '';
+    var trimmed = (txt || '').trim();
+    if (!trimmed) {
+      throw new Error('EMPTY_NON_JSON_RESPONSE');
+    }
+    if (trimmed.charAt(0) === '<' || (ct.indexOf('application/json') === -1 && trimmed.charAt(0) !== '{' && trimmed.charAt(0) !== '[')) {
+      var err = new Error('NON_JSON_RESPONSE');
+      err.isNonJson = true;
+      err.status = r.status;
+      throw err;
+    }
+    return JSON.parse(trimmed);
+  });
+}
+function buildGitHubIssueUrl(titleText, payloadObj, labelName) {
+  var title = encodeURIComponent(titleText);
+  var body = encodeURIComponent(JSON.stringify(payloadObj));
+  var lbl = labelName ? ('&labels=' + encodeURIComponent(labelName)) : '';
+  return 'https://github.com/' + GITHUB_REPO + '/issues/new?title=' + title + '&body=' + body + lbl;
+}
+function openExternalLinkSafely(url) {
+  if (window.__TEST_NO_NAV__) return false;
+  try {
+    var a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function() { if (a.parentNode) a.parentNode.removeChild(a); }, 250);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+function renderGitHubIssueActionBox(containerEl, url, actionLabel, hintText) {
+  if (!containerEl) return;
+  containerEl.style.display = 'block';
+  containerEl.style.background = '#ecfdf5';
+  containerEl.style.color = '#14532d';
+  containerEl.style.border = '1px solid #16a34a66';
+  containerEl.innerHTML = '';
+  var msgDiv = document.createElement('div');
+  msgDiv.style.marginBottom = '8px';
+  msgDiv.textContent = hintText;
+  var linkEl = document.createElement('a');
+  linkEl.href = url;
+  linkEl.target = '_blank';
+  linkEl.rel = 'noopener noreferrer';
+  linkEl.textContent = actionLabel;
+  linkEl.style.cssText = 'display:inline-block;background:#16a34a;color:#fff;padding:8px 14px;border-radius:8px;font-weight:700;text-decoration:none;font-size:12px;';
+  containerEl.appendChild(msgDiv);
+  containerEl.appendChild(linkEl);
+  if (containerEl.scrollIntoView) {
+    try { containerEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+  }
+}
+function renderInlineGitHubStatusLink(marketId, url, actionLabel, noteText) {
+  var ids = ['lockstatus-' + marketId, 'lockstatus-' + marketId + '-active'];
+  ids.forEach(function(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = '';
+    el.style.color = '#b45309';
+    var a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = actionLabel;
+    a.style.cssText = 'display:inline-block;margin-top:4px;background:#16a34a;color:#fff;padding:4px 9px;border-radius:6px;font-weight:700;text-decoration:none;font-size:11px;';
+    var note = document.createElement('div');
+    note.style.cssText = 'font-size:10px;color:#b45309;margin-top:2px;';
+    note.textContent = noteText;
+    el.appendChild(a);
+    el.appendChild(note);
+  });
+}
 function switchTab(mode) {
   var vs = document.getElementById('view-simple');
   var va = document.getElementById('view-accuracy');
@@ -1881,6 +1988,11 @@ function switchTab(mode) {
 function refreshDashboardNow() {
   var btn = document.getElementById('refreshBtn');
   if (btn) { btn.textContent = '⏳ در حال بروزرسانی...'; btn.disabled = true; }
+  if (isStaticGitHubPages()) {
+    var base = window.location.href.split('?')[0].split('#')[0];
+    window.location.href = base + '?v=' + Date.now();
+    return;
+  }
   fetch('/api/refresh-prices', { method: 'POST' })
     .catch(function(){})
     .finally(function(){
@@ -1923,23 +2035,33 @@ function toggleFragileBuckets() {
   toggleLowPlausibilityBuckets();
 }
 var currentSignalGuardMode = '${guardCfg.mode}';
+function applySignalGuardModeLocal(mode, st) {
+  currentSignalGuardMode = (mode === 'ENFORCE') ? 'ENFORCE' : 'ADVISORY';
+  try { window.localStorage.setItem('wb_signal_guard_mode', currentSignalGuardMode); } catch (e) {}
+  if (st) {
+    st.textContent = currentSignalGuardMode === 'ENFORCE' ? '✔ مسدودسازی فعال شد' : '✔ حالت هشدار ایمن';
+    st.style.color = currentSignalGuardMode === 'ENFORCE' ? 'var(--green)' : 'var(--amber)';
+  }
+}
 function updateSignalGuardMode(newMode) {
   var st = document.getElementById('guardModeStatus');
+  if (isStaticGitHubPages()) {
+    applySignalGuardModeLocal(newMode, st);
+    return;
+  }
   if (st) st.textContent = '⏳ ذخیره...';
   fetch('/api/signal-guard/config', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode: newMode })
-  }).then(function(r) { return r.json(); }).then(function(res) {
+  }).then(safeParseJsonResponse).then(function(res) {
     if (res && res.ok) {
-      currentSignalGuardMode = res.config.mode;
-      if (st) {
-        st.textContent = currentSignalGuardMode === 'ENFORCE' ? '✔ مسدودسازی فعال شد' : '✔ حالت هشدار ایمن';
-        st.style.color = currentSignalGuardMode === 'ENFORCE' ? 'var(--green)' : 'var(--amber)';
-      }
+      applySignalGuardModeLocal(res.config.mode, st);
+    } else {
+      applySignalGuardModeLocal(newMode, st);
     }
   }).catch(function() {
-    if (st) st.textContent = '❌ خطا';
+    applySignalGuardModeLocal(newMode, st);
   });
 }
 var currentAccType = 'max';
@@ -2129,10 +2251,18 @@ function openOrderModal(ctx) {
     if (simSec) simSec.style.display = 'none';
   }
 
+  var accStatusEl = document.getElementById('modalAccountStatusText');
+  if (accStatusEl) {
+    accStatusEl.textContent = isStaticGitHubPages()
+      ? 'حالت GitHub Pages (ثبت امن پوزیشن از طریق GitHub Issue + پایش خودکار ربات)'
+      : 'آماده اجرا در حالت SHADOW (پایش زندهٔ اوردربوک در سرور محلی)';
+  }
+
+  var hasSavedEditTargets = modalState.mode === 'edit' && Boolean(ctx.existingTpPrice && ctx.existingSlPrice);
   setModalExecMode(modalState.executionMode);
-  setModalOrderType(modalState.entryOrderType);
-  setModalSide(modalState.side);
-  onToggleSmartAutopilot(modalState.smartAutopilot);
+  setModalOrderType(modalState.entryOrderType, hasSavedEditTargets);
+  setModalSide(modalState.side, hasSavedEditTargets);
+  onToggleSmartAutopilot(modalState.smartAutopilot, hasSavedEditTargets);
   renderModalHealthPanel(ctx);
   document.getElementById('orderConfigModal').className = 'modal-backdrop open';
 }
@@ -2169,6 +2299,49 @@ function renderModalHealthPanel(ctx) {
     ovWrap.style.display = (currentSignalGuardMode === 'ENFORCE' && ctx.hardBlocked && modalState.mode === 'create') ? 'flex' : 'none';
   }
 }
+function renderL2OrderbookSummary(ob, l2Box) {
+  var bidStr = ob.bestBid != null ? (ob.bestBid * 100).toFixed(1) + '¢' : '-';
+  var askStr = ob.bestAsk != null ? (ob.bestAsk * 100).toFixed(1) + '¢' : '-';
+  var sprStr = ob.spread != null ? (ob.spread * 100).toFixed(1) + '¢' : '-';
+  var depthStr = (ob.top5BidUsd != null && ob.top5AskUsd != null)
+    ? ('Top-5 Bid: $' + ob.top5BidUsd + ' | Top-5 Ask: $' + ob.top5AskUsd)
+    : 'عمق L2 زنده در دسترس نیست (اسنپ‌شات محلی)';
+  var obiStr = ob.obi != null ? (' | OBI: ' + (ob.obi >= 0 ? '+' : '') + Math.round(ob.obi * 100) + '%') : '';
+  var pullStr = (ob.liquidityPullPct != null && ob.liquidityPullPct >= 30)
+    ? (' | ⚠️ افت نقدینگی Bid: -' + ob.liquidityPullPct + '%')
+    : '';
+  var srcLabel = ob.source === 'live_clob_l2' ? '🟢 CLOB L2 زنده' : '📦 اسنپ‌شات بازار';
+  l2Box.textContent = srcLabel + ' — Bid: ' + bidStr + ' / Ask: ' + askStr + ' (Spread: ' + sprStr + ') | ' + depthStr + obiStr + pullStr + (ob.note ? (' — ' + ob.note) : '');
+}
+function fetchDirectClobOrderbook(tokenId, l2Box) {
+  return fetch('https://clob.polymarket.com/book?token_id=' + encodeURIComponent(tokenId))
+    .then(safeParseJsonResponse)
+    .then(function(book) {
+      var bids = Array.isArray(book && book.bids) ? book.bids.map(function(b) {
+        return { p: parseFloat(b.price), s: parseFloat(b.size) };
+      }).filter(function(x) { return isFinite(x.p) && isFinite(x.s) && x.p > 0 && x.s > 0; }).sort(function(a, b) { return b.p - a.p; }) : [];
+      var asks = Array.isArray(book && book.asks) ? book.asks.map(function(a) {
+        return { p: parseFloat(a.price), s: parseFloat(a.size) };
+      }).filter(function(x) { return isFinite(x.p) && isFinite(x.s) && x.p > 0 && x.s > 0; }).sort(function(a, b) { return a.p - b.p; }) : [];
+      var bestBid = bids.length > 0 ? bids[0].p : null;
+      var bestAsk = asks.length > 0 ? asks[0].p : null;
+      var spread = (bestBid != null && bestAsk != null) ? Math.max(0, bestAsk - bestBid) : null;
+      var top5BidUsd = Number(bids.slice(0, 5).reduce(function(acc, x) { return acc + x.p * x.s; }, 0).toFixed(2));
+      var top5AskUsd = Number(asks.slice(0, 5).reduce(function(acc, x) { return acc + x.p * x.s; }, 0).toFixed(2));
+      var tot = top5BidUsd + top5AskUsd;
+      var obi = tot > 0 ? Number(((top5BidUsd - top5AskUsd) / tot).toFixed(3)) : null;
+      renderL2OrderbookSummary({
+        source: 'live_clob_l2',
+        bestBid: bestBid,
+        bestAsk: bestAsk,
+        spread: spread,
+        top5BidUsd: top5BidUsd,
+        top5AskUsd: top5AskUsd,
+        obi: obi,
+        liquidityPullPct: null
+      }, l2Box);
+    });
+}
 function inspectLiveL2Orderbook() {
   if (!modalCtx) return;
   var tokenId = (modalState.side === 'NO' && modalCtx.noTokenId) ? modalCtx.noTokenId : modalCtx.tokenId;
@@ -2181,41 +2354,34 @@ function inspectLiveL2Orderbook() {
     return;
   }
   if (btn) { btn.disabled = true; btn.textContent = '⏳ دریافت عمق L2...'; }
-  fetch('/api/orderbook/' + encodeURIComponent(tokenId))
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      if (!d || !d.ok) {
-        l2Box.textContent = '❌ ' + ((d && d.error) || 'خطا در دریافت اوردربوک');
-        return;
-      }
-      var ob = d.orderbook;
-      var bidStr = ob.bestBid != null ? (ob.bestBid * 100).toFixed(1) + '¢' : '-';
-      var askStr = ob.bestAsk != null ? (ob.bestAsk * 100).toFixed(1) + '¢' : '-';
-      var sprStr = ob.spread != null ? (ob.spread * 100).toFixed(1) + '¢' : '-';
-      var depthStr = (ob.top5BidUsd != null && ob.top5AskUsd != null)
-        ? ('Top-5 Bid: $' + ob.top5BidUsd + ' | Top-5 Ask: $' + ob.top5AskUsd)
-        : 'عمق L2 زنده در دسترس نیست (اسنپ‌شات محلی)';
-      var obiStr = ob.obi != null ? (' | OBI: ' + (ob.obi >= 0 ? '+' : '') + Math.round(ob.obi * 100) + '%') : '';
-      var pullStr = (ob.liquidityPullPct != null && ob.liquidityPullPct >= 30)
-        ? (' | ⚠️ افت نقدینگی Bid: -' + ob.liquidityPullPct + '%')
-        : '';
-      var srcLabel = ob.source === 'live_clob_l2' ? '🟢 CLOB L2 زنده' : '📦 اسنپ‌شات بازار';
-      l2Box.textContent = srcLabel + ' — Bid: ' + bidStr + ' / Ask: ' + askStr + ' (Spread: ' + sprStr + ') | ' + depthStr + obiStr + pullStr + (ob.note ? (' — ' + ob.note) : '');
-      if (d.health) {
-        var reasons = document.getElementById('modalHealthReasons');
-        var badge = document.getElementById('modalHealthBadge');
-        if (badge) badge.textContent = (d.health.tier === 'STABLE' ? '🟢 ' : d.health.tier === 'DEGRADING' ? '🟡 ' : '🔴 ') + d.health.score + '/100';
-        if (reasons && d.health.flags && d.health.flags.length > 0) {
-          reasons.textContent = '⚠️ ' + d.health.flags.map(function(f) { return f.message; }).join(' | ');
-        }
-      }
-    })
-    .catch(function(err) {
-      l2Box.textContent = '❌ خطا در ارتباط با CLOB: ' + err.message;
-    })
-    .finally(function() {
-      if (btn) { btn.disabled = false; btn.textContent = '🔍 بررسی عمق زنده CLOB (L2)'; }
-    });
+  var promise = isStaticGitHubPages()
+    ? fetchDirectClobOrderbook(tokenId, l2Box)
+    : fetch('/api/orderbook/' + encodeURIComponent(tokenId))
+        .then(safeParseJsonResponse)
+        .then(function(d) {
+          if (!d || !d.ok) {
+            l2Box.textContent = '❌ ' + ((d && d.error) || 'خطا در دریافت اوردربوک');
+            return;
+          }
+          renderL2OrderbookSummary(d.orderbook, l2Box);
+          if (d.health) {
+            var reasons = document.getElementById('modalHealthReasons');
+            var badge = document.getElementById('modalHealthBadge');
+            if (badge) badge.textContent = (d.health.tier === 'STABLE' ? '🟢 ' : d.health.tier === 'DEGRADING' ? '🟡 ' : '🔴 ') + d.health.score + '/100';
+            if (reasons && d.health.flags && d.health.flags.length > 0) {
+              reasons.textContent = '⚠️ ' + d.health.flags.map(function(f) { return f.message; }).join(' | ');
+            }
+          }
+        })
+        .catch(function() {
+          return fetchDirectClobOrderbook(tokenId, l2Box);
+        });
+  promise.catch(function() {
+    var sp = getSidePrices();
+    l2Box.textContent = '📦 عمق زنده CLOB در این مرورگر در دسترس نیست — قیمت اسنپ‌شات فعلی: ' + (sp.marketPrice * 100).toFixed(1) + '¢';
+  }).finally(function() {
+    if (btn) { btn.disabled = false; btn.textContent = '🔍 بررسی عمق زنده CLOB (L2)'; }
+  });
 }
 function closeOrderModal() {
   document.getElementById('orderConfigModal').className = 'modal-backdrop';
@@ -2246,7 +2412,7 @@ function applyAutopilotValues() {
   document.getElementById('modalSlPct').value = modalState.slPct;
   recalcModalPreview();
 }
-function onToggleSmartAutopilot(checked) {
+function onToggleSmartAutopilot(checked, skipRecalc) {
   modalState.smartAutopilot = Boolean(checked);
   document.getElementById('modalSmartAutopilot').checked = modalState.smartAutopilot;
   var card = document.getElementById('autopilotCard');
@@ -2258,7 +2424,8 @@ function onToggleSmartAutopilot(checked) {
     grid.style.display = '';
     btnMan.style.display = '';
     manSec.style.display = 'none';
-    applyAutopilotValues();
+    if (skipRecalc) recalcModalPreview();
+    else applyAutopilotValues();
   } else {
     card.className = 'autopilot-box';
     grid.style.display = 'none';
@@ -2277,7 +2444,7 @@ function setModalExecMode(mode) {
   else if (mode === 'PAPER') desc.textContent = 'در حالت PAPER، سفارش و تست‌های تیک کاملاً در محیط شبیه‌ساز داخلی اجرا می‌شوند.';
   else desc.textContent = 'در حالت LIVE، سفارش‌ها مستقیماً با تنظیمات کلید کیف‌پول به صرافی پلی‌مارکت ارسال می‌شوند.';
 }
-function setModalOrderType(otype) {
+function setModalOrderType(otype, skipRecalc) {
   modalState.entryOrderType = otype;
   document.getElementById('orderTypeImmediate').className = (otype === 'IMMEDIATE_MARKETABLE') ? 'mode-btn active-blue' : 'mode-btn';
   document.getElementById('orderTypeConditional').className = (otype === 'CONDITIONAL_LIMIT_GTC') ? 'mode-btn active-purple' : 'mode-btn';
@@ -2290,10 +2457,11 @@ function setModalOrderType(otype) {
   document.getElementById('orderTypeDesc').textContent = (otype === 'IMMEDIATE_MARKETABLE')
     ? 'همین لحظه در قیمت فعلی بازار خریداری شده و بلافاصله چتر TP/SL فعال می‌شود.'
     : 'سفارش خرید در قیمت پایین‌تر منتظر می‌ماند؛ به محض رسیدن قیمت و پر شدن، چتر TP/SL خودکار فعال می‌شود.';
-  if (modalState.smartAutopilot) applyAutopilotValues();
+  if (skipRecalc) recalcModalPreview();
+  else if (modalState.smartAutopilot) applyAutopilotValues();
   else recalcModalPreview();
 }
-function setModalSide(side) {
+function setModalSide(side, skipRecalc) {
   modalState.side = side;
   document.getElementById('sideBtnYES').className = (side === 'YES') ? 'mode-btn active-green' : 'mode-btn';
   document.getElementById('sideBtnNO').className = (side === 'NO') ? 'mode-btn active-red' : 'mode-btn';
@@ -2303,7 +2471,8 @@ function setModalSide(side) {
     modalState.entryPrice = sp.marketPrice;
     document.getElementById('modalEntryCents').value = Number((sp.marketPrice * 100).toFixed(1));
   }
-  if (modalState.smartAutopilot) applyAutopilotValues();
+  if (skipRecalc) recalcModalPreview();
+  else if (modalState.smartAutopilot) applyAutopilotValues();
   else recalcModalPreview();
 }
 function onManualEntryCentsChange(val) {
@@ -2419,6 +2588,29 @@ function recalcModalPreview() {
     subBtn.className = 'submit-order-btn';
   }
 }
+function submitOrderViaGitHubIssue(payload) {
+  var isEdit = payload.mode === 'edit' || payload.update_existing === true;
+  var actionPrefix = isEdit ? 'EDIT ' : 'LOCK ';
+  var priceTag = (payload.entry_order_type === 'CONDITIONAL_LIMIT_GTC')
+    ? ('LIMIT@' + payload.limit_buy_price)
+    : ('@' + payload.price);
+  var titleText = actionPrefix + (modalCtx.cityName || payload.city) + ' ' + payload.date + ' ' + (modalCtx.label || '') + ' ' + payload.side + ' ' + priceTag;
+  var url = buildGitHubIssueUrl(titleText, payload, 'lock-request');
+  var fb = document.getElementById('modalFeedbackBox');
+  renderGitHubIssueActionBox(
+    fb,
+    url,
+    isEdit ? '💾 باز کردن گیت‌هاب و ثبت ویرایش (Submit new issue) ↗' : '🚀 باز کردن گیت‌هاب و ثبت قفل (Submit new issue) ↗',
+    '✅ درخواست آماده ثبت در گیت‌هاب است! اگر صفحه گیت‌هاب به‌صورت خودکار باز نشد روی دکمهٔ سبز زیر بزنید و سپس «Submit new issue» را کلیک کنید (ربات ظرف ~۳۰ ثانیه داشبورد را بروزرسانی می‌کند).'
+  );
+  renderInlineGitHubStatusLink(
+    modalCtx.marketId,
+    url,
+    isEdit ? '💾 ثبت ویرایش در گیت‌هاب ↗' : '🚀 ثبت قفل در گیت‌هاب ↗',
+    'در گیت‌هاب روی Submit new issue بزنید'
+  );
+  openExternalLinkSafely(url);
+}
 function submitOrderModal() {
   if (!modalCtx) return;
   var sp = getSidePrices();
@@ -2438,6 +2630,42 @@ function submitOrderModal() {
   var exitPol = document.getElementById('modalExitPolicy').value || 'MARKETABLE_FAK';
   var slipPct = parseFloat(document.getElementById('modalSlippagePct').value) || 2.0;
   var tickSz = parseFloat(document.getElementById('modalTickSize').value) || 0.01;
+  var forceOverride = Boolean(document.getElementById('modalForceOverride') && document.getElementById('modalForceOverride').checked);
+  var effectivePrice = Number((modalState.entryPrice || sp.marketPrice || 0.25).toFixed(4));
+
+  var fb = document.getElementById('modalFeedbackBox');
+  if (autoExit) {
+    if (tpEn && tpDec <= effectivePrice) {
+      if (fb) {
+        fb.style.display = 'block';
+        fb.style.background = '#fdeceb';
+        fb.style.color = '#dc2626';
+        fb.style.border = '1px solid #dc262655';
+        fb.textContent = '❌ قیمت هدف سود (TP) باید بزرگ‌تر از قیمت ورود باشد.';
+      }
+      return;
+    }
+    if (slEn && slDec >= effectivePrice) {
+      if (fb) {
+        fb.style.display = 'block';
+        fb.style.background = '#fdeceb';
+        fb.style.color = '#dc2626';
+        fb.style.border = '1px solid #dc262655';
+        fb.textContent = '❌ قیمت حد ضرر (SL) باید کوچک‌تر از قیمت ورود باشد.';
+      }
+      return;
+    }
+  }
+  if (currentSignalGuardMode === 'ENFORCE' && modalState.mode === 'create' && modalCtx.hardBlocked && !forceOverride) {
+    if (fb) {
+      fb.style.display = 'block';
+      fb.style.background = '#fdeceb';
+      fb.style.color = '#dc2626';
+      fb.style.border = '1px solid #dc262655';
+      fb.textContent = '🛡️ گارد کیفیت سیگنال (Enforce) ورود را مسدود کرد. برای ورود اجباری تیک Override بالا را بزنید.';
+    }
+    return;
+  }
 
   var apiEndpoint = (modalState.mode === 'edit') ? '/api/locks/rules' : '/api/locks';
   var apiMethod = (modalState.mode === 'edit') ? 'PATCH' : 'POST';
@@ -2449,8 +2677,8 @@ function submitOrderModal() {
     market_id: modalCtx.marketId,
     token_id: tokenId,
     side: modalState.side,
-    price: sp.marketPrice,
-    limit_buy_price: (modalState.entryOrderType === 'CONDITIONAL_LIMIT_GTC') ? modalState.entryPrice : null,
+    price: effectivePrice,
+    limit_buy_price: (modalState.entryOrderType === 'CONDITIONAL_LIMIT_GTC') ? effectivePrice : null,
     entry_order_type: modalState.entryOrderType,
     smart_autopilot: modalState.smartAutopilot,
     market_type: (modalCtx.marketType || 'max'),
@@ -2476,15 +2704,19 @@ function submitOrderModal() {
     sl_confirm_ticks: slConfModel ? 2 : 1,
     metar_auto_stop: metarStop,
     auto_sell_99c: sell99,
-    force_override: Boolean(document.getElementById('modalForceOverride') && document.getElementById('modalForceOverride').checked)
+    force_override: forceOverride
   };
+
+  if (isStaticGitHubPages()) {
+    submitOrderViaGitHubIssue(payload);
+    return;
+  }
 
   fetch(apiEndpoint, {
     method: apiMethod,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  }).then(function(r) { return r.json(); }).then(function(res) {
-    var fb = document.getElementById('modalFeedbackBox');
+  }).then(safeParseJsonResponse).then(function(res) {
     if (res && res.ok) {
       closeOrderModal();
       window.location.reload();
@@ -2496,7 +2728,10 @@ function submitOrderModal() {
       fb.textContent = '❌ ' + ((res && res.error) || 'خطا در ثبت سفارش');
     }
   }).catch(function(err) {
-    var fb = document.getElementById('modalFeedbackBox');
+    if (err && (err.isNonJson || err.message === 'NON_JSON_RESPONSE' || err.message === 'EMPTY_NON_JSON_RESPONSE')) {
+      submitOrderViaGitHubIssue(payload);
+      return;
+    }
     if (fb) {
       fb.style.display = 'block';
       fb.style.background = '#fdeceb';
@@ -2505,6 +2740,119 @@ function submitOrderModal() {
       fb.textContent = '❌ خطای ارتباط با سرور: ' + err.message;
     }
   });
+}
+function computeRatchetFloorJS(entry, peak, tpPrice, breakEvenTriggerPct, tickSize) {
+  if (!peak || !entry || entry <= 0) return { floor: null, stage: null };
+  var tick = tickSize || 0.01;
+  var eps = 1e-6;
+  var peakGainPct = ((peak - entry) / entry) * 100.0;
+  var beTrigger = Math.max(5.0, Number(breakEvenTriggerPct || 15.0));
+  if (peakGainPct + eps < beTrigger) return { floor: null, stage: null };
+  var s2 = Math.max(beTrigger + 10.0, 28.0);
+  var s3 = Math.max(s2 + 12.0, 42.0);
+  var s4 = Math.max(s3 + 15.0, 60.0);
+  var floor = null;
+  var stage = null;
+  if (peakGainPct + eps >= s4) {
+    floor = entry + (peak - entry) * 0.65;
+    stage = 'مرحله ۴ (قفل ۶۵٪ سود قله)';
+  } else if (peakGainPct + eps >= s3) {
+    floor = entry + (peak - entry) * 0.55;
+    stage = 'مرحله ۳ (قفل ۵۵٪ سود قله)';
+  } else if (peakGainPct + eps >= s2) {
+    floor = entry + (peak - entry) * 0.35;
+    stage = 'مرحله ۲ (قفل ۳۵٪ سود قله)';
+  } else {
+    floor = Math.min(peak - tick, entry + tick);
+    stage = 'مرحله ۱ (ریسک‌فری کامل)';
+  }
+  if (tpPrice && tpPrice > entry + 0.02) {
+    var progress = (peak - entry) / (tpPrice - entry);
+    if (progress >= 0.8) {
+      var nearFloor = entry + (peak - entry) * 0.72;
+      if (nearFloor > floor) {
+        floor = nearFloor;
+        stage = 'محافظ نزدیکی TP (قفل ۷۲٪ سود)';
+      }
+    }
+  }
+  var steps = Math.floor((floor + 1e-9) / tick);
+  var rounded = Math.max(entry, Math.min(peak - tick, Number((steps * tick).toFixed(4))));
+  if (rounded >= peak) return { floor: null, stage: null };
+  return { floor: rounded, stage: stage };
+}
+function evaluateTickClientSide(bidCents, askCentsRaw, metarElim, resBox) {
+  var entry = Number(modalState.entryPrice || 0.25);
+  var bid = Number((bidCents / 100.0).toFixed(4));
+  var ask = (askCentsRaw != null && !isNaN(askCentsRaw) && askCentsRaw > bidCents && askCentsRaw < 100)
+    ? Number((askCentsRaw / 100.0).toFixed(4))
+    : bid;
+  var mid = (ask > bid) ? Number(((bid + ask) / 2).toFixed(4)) : bid;
+  var entryC = Number((entry * 100).toFixed(1));
+  var pnlPct = entryC > 0 ? (((bidCents - entryC) / entryC) * 100).toFixed(1) : '0.0';
+  var autoExit = modalState.smartAutopilot ? true : document.getElementById('modalAutoExitEnabled').checked;
+  var tpEn = autoExit && (modalState.smartAutopilot ? true : document.getElementById('modalTpEnabled').checked);
+  var slEn = autoExit && (modalState.smartAutopilot ? true : document.getElementById('modalSlEnabled').checked);
+  var metarStop = autoExit && (modalState.smartAutopilot ? true : document.getElementById('modalMetarStop').checked);
+  var sell99 = autoExit && (modalState.smartAutopilot ? true : document.getElementById('modalAutoSell99').checked);
+  var ratchetEn = autoExit && (modalState.smartAutopilot ? true : document.getElementById('modalProfitRatchet').checked);
+  var bePct = parseFloat(document.getElementById('modalBreakEvenPct').value) || 15.0;
+  var trailEn = autoExit && (modalState.smartAutopilot ? true : document.getElementById('modalTrailingEnabled').checked);
+  var trailPct = parseFloat(document.getElementById('modalTrailingPct').value) || 8.0;
+  var tickSz = parseFloat(document.getElementById('modalTickSize').value) || 0.01;
+  var tpDec = modalState.tpCents / 100.0;
+  var slDec = modalState.slCents / 100.0;
+
+  var prevPeak = (modalCtx && modalCtx.peakBid != null) ? Number(modalCtx.peakBid) : entry;
+  var peakBid = Math.max(prevPeak, bid);
+  if (modalCtx) modalCtx.peakBid = peakBid;
+
+  var vacuumBlocked = (mid - bid) >= 0.08;
+  var ratchet = ratchetEn ? computeRatchetFloorJS(entry, peakBid, tpEn ? tpDec : null, bePct, tickSz) : { floor: null, stage: null };
+
+  if (metarElim && metarStop) {
+    resBox.style.background = '#e8f8ee'; resBox.style.color = '#16a34a'; resBox.style.border = '1px solid #16a34a55';
+    resBox.textContent = '🌡️ [شبیه‌ساز] عبور دمای METAR از سقف باکت تشخیص داده شد! خروج اضطراری در ' + bidCents + '¢ (' + pnlPct + '%) صادر می‌شود.';
+    return;
+  }
+  if (sell99 && bid >= 0.995) {
+    resBox.style.background = '#e8f8ee'; resBox.style.color = '#16a34a'; resBox.style.border = '1px solid #16a34a55';
+    resBox.textContent = '🎯 [شبیه‌ساز] فروش خودکار 99.5¢ فعال شد (+' + pnlPct + '%).';
+    return;
+  }
+  if (tpEn && bid >= tpDec) {
+    resBox.style.background = '#e8f8ee'; resBox.style.color = '#16a34a'; resBox.style.border = '1px solid #16a34a55';
+    resBox.textContent = '🎯 [شبیه‌ساز] سیو سود خودکار (TP) در ' + bidCents + '¢ (≥ هدف ' + modalState.tpCents + '¢) فعال شد (+' + pnlPct + '%).';
+    return;
+  }
+  if (ratchet.floor != null && bid <= ratchet.floor) {
+    if (vacuumBlocked) {
+      resBox.style.background = '#fffbeb'; resBox.style.color = '#b45309'; resBox.style.border = '1px solid #d9770655';
+      resBox.textContent = '🛡️ [گارد خلاء نقدینگی] شکاف Mid-Bid (' + ((mid - bid) * 100).toFixed(1) + '¢) ≥ 8¢ است؛ از فروش هیجانی قفل سود پلکانی جلوگیری شد.';
+      return;
+    }
+    resBox.style.background = '#e8f8ee'; resBox.style.color = '#16a34a'; resBox.style.border = '1px solid #16a34a55';
+    resBox.textContent = '🔒 [شبیه‌ساز] قفل سود پلکانی (' + ratchet.stage + ') در ' + bidCents + '¢ ≤ کف ' + (ratchet.floor * 100).toFixed(1) + '¢ فعال شد (' + pnlPct + '%).';
+    return;
+  }
+  if (trailEn && ((peakBid - entry) / entry) * 100 >= 18) {
+    var trailStop = Number((peakBid * (1 - trailPct / 100)).toFixed(4));
+    if (bid <= trailStop) {
+      resBox.style.background = '#e8f8ee'; resBox.style.color = '#16a34a'; resBox.style.border = '1px solid #16a34a55';
+      resBox.textContent = '📈 [شبیه‌ساز] تریلینگ استاپ در ' + bidCents + '¢ ≤ ' + (trailStop * 100).toFixed(1) + '¢ فعال شد (' + pnlPct + '%).';
+      return;
+    }
+  }
+  if (slEn && bid <= slDec) {
+    resBox.style.background = '#fdeceb'; resBox.style.color = '#dc2626'; resBox.style.border = '1px solid #dc262655';
+    resBox.textContent = '🛑 [شبیه‌ساز] حد ضرر خودکار (SL) در ' + bidCents + '¢ ≤ ' + modalState.slCents + '¢ فعال شد (' + pnlPct + '%).';
+    return;
+  }
+  var rNote = ratchet.floor != null
+    ? (' | 🔒 قفل سود پلکانی مسلح است (قله: ' + (peakBid * 100).toFixed(1) + '¢ ← کف: ' + (ratchet.floor * 100).toFixed(1) + '¢ — ' + ratchet.stage + ')')
+    : (ratchetEn ? (' | قله فعلی: ' + (peakBid * 100).toFixed(1) + '¢ (فعال‌سازی از +' + bePct + '%)') : '');
+  resBox.style.background = '#eff6ff'; resBox.style.color = '#2563eb'; resBox.style.border = '1px solid #2563eb44';
+  resBox.textContent = '👁️ [شبیه‌ساز] در قیمت ' + bidCents + '¢ (' + (Number(pnlPct) >= 0 ? '+' : '') + pnlPct + '%) پوزیشن در حالت پایش (WATCHING) باقی می‌ماند.' + rNote;
 }
 function runModalSimulateTick() {
   if (!modalCtx) return;
@@ -2521,6 +2869,10 @@ function runModalSimulateTick() {
     resBox.textContent = '❌ قیمت شبیه‌سازی باید بین 0.5 و 99.9 سنت باشد.';
     return;
   }
+  if (isStaticGitHubPages()) {
+    evaluateTickClientSide(bidCents, askCentsRaw, metarElim, resBox);
+    return;
+  }
   fetch('/api/locks/simulate-tick', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2532,7 +2884,7 @@ function runModalSimulateTick() {
       simulated_ask: (askCentsRaw != null && !isNaN(askCentsRaw) && askCentsRaw > 0 && askCentsRaw < 100) ? Number((askCentsRaw / 100.0).toFixed(4)) : null,
       force_metar_eliminated: metarElim
     })
-  }).then(function(r) { return r.json(); }).then(function(d) {
+  }).then(safeParseJsonResponse).then(function(d) {
     if (d && d.ok) {
       resBox.style.background = d.triggered ? '#e8f8ee' : '#eff6ff';
       resBox.style.color = d.triggered ? '#16a34a' : '#2563eb';
@@ -2544,15 +2896,38 @@ function runModalSimulateTick() {
       resBox.style.border = '1px solid #dc262655';
       resBox.textContent = '❌ ' + ((d && d.error) || 'خطا در شبیه‌سازی');
     }
-  }).catch(function(err) {
-    resBox.style.background = '#fdeceb';
-    resBox.style.color = '#dc2626';
-    resBox.style.border = '1px solid #dc262655';
-    resBox.textContent = '❌ خطا: ' + err.message;
+  }).catch(function() {
+    evaluateTickClientSide(bidCents, askCentsRaw, metarElim, resBox);
   });
+}
+function quickLockViaGitHubIssue(city, cityName, date, marketId, tokenId, side, price, label, marketType) {
+  var payload = {
+    city: city,
+    date: date,
+    market_id: marketId,
+    token_id: tokenId,
+    side: side,
+    price: price,
+    market_type: marketType || 'max',
+    auto_exit_enabled: false,
+    tp_enabled: false,
+    sl_enabled: false,
+    smart_autopilot: false,
+    metar_auto_stop: false,
+    auto_sell_99c: false,
+    usdc_amount: null
+  };
+  var titleText = 'LOCK ' + (cityName || city) + ' ' + date + ' ' + (label || '') + ' ' + side + ' @' + price;
+  var url = buildGitHubIssueUrl(titleText, payload, 'lock-request');
+  renderInlineGitHubStatusLink(marketId, url, '🚀 ثبت قفل در گیت‌هاب ↗', 'در گیت‌هاب روی Submit new issue بزنید');
+  openExternalLinkSafely(url);
 }
 function quickLockBucket(city, cityName, date, marketId, tokenId, side, price, label, marketType) {
   setLockStatus(marketId, '⏳ در حال ثبت قفل معمولی...', '#eab308');
+  if (isStaticGitHubPages()) {
+    quickLockViaGitHubIssue(city, cityName, date, marketId, tokenId, side, price, label, marketType);
+    return;
+  }
   fetch('/api/locks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2572,31 +2947,50 @@ function quickLockBucket(city, cityName, date, marketId, tokenId, side, price, l
       auto_sell_99c: false,
       usdc_amount: null
     })
-  }).then(function(r) { return r.json(); }).then(function(res) {
+  }).then(safeParseJsonResponse).then(function(res) {
     if (res && res.ok) {
       setLockStatus(marketId, '✔ قفل معمولی با موفقیت ثبت شد!', '#16a34a');
       window.location.reload();
     } else {
       setLockStatus(marketId, '❌ ' + ((res && res.error) || 'خطا در ثبت قفل'), '#dc2626');
     }
-  }).catch(function() {
+  }).catch(function(err) {
+    if (err && (err.isNonJson || err.message === 'NON_JSON_RESPONSE' || err.message === 'EMPTY_NON_JSON_RESPONSE')) {
+      quickLockViaGitHubIssue(city, cityName, date, marketId, tokenId, side, price, label, marketType);
+      return;
+    }
     setLockStatus(marketId, '❌ خطای ارتباط با سرور', '#dc2626');
   });
 }
+function unlockViaGitHubIssue(city, cityName, date, marketId, label) {
+  var payload = { city: city, date: date, market_id: marketId };
+  var titleText = 'UNLOCK ' + (cityName || city) + ' ' + date + ' ' + (label || '');
+  var url = buildGitHubIssueUrl(titleText, payload, 'unlock-request');
+  renderInlineGitHubStatusLink(marketId, url, '🗑️ حذف قفل در گیت‌هاب ↗', 'در گیت‌هاب روی Submit new issue بزنید');
+  openExternalLinkSafely(url);
+}
 function unlockBucket(city, cityName, date, marketId, label) {
   setLockStatus(marketId, '⏳ در حال حذف قفل...', '#eab308');
+  if (isStaticGitHubPages()) {
+    unlockViaGitHubIssue(city, cityName, date, marketId, label);
+    return;
+  }
   fetch('/api/locks/unlock', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ city: city, cityName: cityName, date: date, market_id: marketId, label: label, force_exit: true })
-  }).then(function(r) { return r.json(); }).then(function(res) {
+  }).then(safeParseJsonResponse).then(function(res) {
     if (res && res.ok) {
       setLockStatus(marketId, '✔ قفل با موفقیت حذف و بسته شد.', '#16a34a');
       window.location.reload();
     } else {
       setLockStatus(marketId, '❌ ' + ((res && res.error) || 'خطا در حذف قفل'), '#dc2626');
     }
-  }).catch(function() {
+  }).catch(function(err) {
+    if (err && (err.isNonJson || err.message === 'NON_JSON_RESPONSE' || err.message === 'EMPTY_NON_JSON_RESPONSE')) {
+      unlockViaGitHubIssue(city, cityName, date, marketId, label);
+      return;
+    }
     setLockStatus(marketId, '❌ خطای ارتباط با سرور', '#dc2626');
   });
 }
@@ -2619,6 +3013,16 @@ function computeRelativeTimes() {
 window.addEventListener('DOMContentLoaded', function() {
   computeRelativeTimes();
   filterAccuracyTable();
+  if (isStaticGitHubPages()) {
+    try {
+      var savedMode = window.localStorage.getItem('wb_signal_guard_mode');
+      if (savedMode === 'ENFORCE' || savedMode === 'ADVISORY') {
+        currentSignalGuardMode = savedMode;
+        var sel = document.getElementById('signalGuardModeSelect');
+        if (sel) sel.value = savedMode;
+      }
+    } catch (e) {}
+  }
 });
 </script>
 </body>
@@ -2704,8 +3108,8 @@ th{background:var(--surface-2);color:var(--text-dim);font-size:11.5px;font-weigh
   <header class="top-header-bar">
     <h1 style="font-size:19px;margin:0">🔬 آزمایشگاه کمّی و استراتژی شهرها (Quant Strategy Lab)</h1>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <a href="/" class="tab-btn">← بازگشت به داشبورد ساده</a>
-      <a href="/api/daily-report" class="tab-btn" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe">📅 گزارش روزانه (JSON)</a>
+      <a href="simple.html" class="tab-btn">← بازگشت به داشبورد ساده</a>
+      <a id="strategyDailyReportLink" href="/api/daily-report" class="tab-btn" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe">📅 گزارش روزانه (JSON)</a>
     </div>
   </header>
   <main>
@@ -2793,6 +3197,20 @@ th{background:var(--surface-2);color:var(--text-dim);font-size:11.5px;font-weigh
     </div>
   </main>
 </div>
+<script>
+(function() {
+  var host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+  var proto = (window.location && window.location.protocol) ? window.location.protocol.toLowerCase() : '';
+  if (host.indexOf('github.io') !== -1 || proto === 'file:') {
+    var link = document.getElementById('strategyDailyReportLink');
+    if (link) {
+      link.href = 'lock_history.csv';
+      link.setAttribute('download', 'lock_history.csv');
+      link.textContent = '⬇ دانلود تاریخچه معاملات (CSV)';
+    }
+  }
+})();
+</script>
 </body>
 </html>`;
 }

@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { dataStore } from '../lib/dataStore';
 
 interface GitHubIssue {
@@ -7,7 +10,7 @@ interface GitHubIssue {
   state: string;
 }
 
-function parseIssuePayload(body: string): Record<string, unknown> {
+export function parseIssuePayload(body: string): Record<string, unknown> {
   const trimmed = body.trim();
   // Support fenced JSON block or raw JSON object
   const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -72,7 +75,7 @@ async function commentAndCloseIssue(
   });
 }
 
-async function main(): Promise<void> {
+export async function processLockIssuesMain(): Promise<void> {
   const token = (process.env.GITHUB_TOKEN || '').trim();
   const repo = (process.env.GITHUB_REPOSITORY || '').trim();
 
@@ -147,10 +150,23 @@ async function main(): Promise<void> {
     }
   }
 
+  // Keep lock_history.csv in sync immediately after processing lock events
+  try {
+    const historyCsvPath = path.join(process.cwd(), 'data', 'lock_history.csv');
+    fs.writeFileSync(historyCsvPath, dataStore.buildHistoryCsv(), 'utf-8');
+  } catch (err) {
+    console.warn('[processLockEvents] Could not write data/lock_history.csv:', err);
+  }
+
   console.log(`[processLockEvents] Processed ${processed} lock event issue(s).`);
 }
 
-main().catch((err) => {
-  console.error('[processLockEvents] Fatal error:', err);
-  process.exit(1);
-});
+const isDirectCli =
+  typeof process.argv[1] === 'string' && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isDirectCli) {
+  processLockIssuesMain().catch((err) => {
+    console.error('[processLockEvents] Fatal error:', err);
+    process.exit(1);
+  });
+}

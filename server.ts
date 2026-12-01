@@ -138,7 +138,7 @@ app.get(['/lock_history.csv', '/data/lock_history.csv'], (_req: Request, res: Re
   res.status(200).send(csv);
 });
 
-app.get('/data/accuracy_report.csv', (_req: Request, res: Response) => {
+app.get(['/accuracy_report.csv', '/data/accuracy_report.csv'], (_req: Request, res: Response) => {
   const csvPath = dataStore.getAccuracyCsvPath();
   if (!fs.existsSync(csvPath)) {
     res.status(404).json({ ok: false, error: 'accuracy_report.csv not found' });

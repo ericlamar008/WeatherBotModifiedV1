@@ -597,18 +597,21 @@ export class WeatherDataStore {
       tp_pct: tpPct,
       sl_pct: slPct,
       trailing_stop_enabled:
-        (smartAutopilot ? true : Boolean(body.trailing_stop_enabled)) && autoExitEnabled,
+        (body.trailing_stop_enabled !== undefined ? Boolean(body.trailing_stop_enabled) : smartAutopilot) &&
+        autoExitEnabled,
       trailing_offset_pct: Number(body.trailing_offset_pct ?? 8),
       trailing_activation_pct: Number(body.trailing_activation_pct ?? 18),
       profit_ratchet_enabled:
-        (smartAutopilot ? true : body.profit_ratchet_enabled !== false) && autoExitEnabled,
+        (body.profit_ratchet_enabled !== undefined ? Boolean(body.profit_ratchet_enabled) : true) && autoExitEnabled,
       break_even_trigger_pct: Number(body.break_even_trigger_pct ?? 15),
       sl_confirm_with_model:
-        (smartAutopilot ? true : body.sl_confirm_with_model !== false) && autoExitEnabled,
+        (body.sl_confirm_with_model !== undefined ? Boolean(body.sl_confirm_with_model) : true) && autoExitEnabled,
       sl_confirm_ticks: Number(body.sl_confirm_ticks ?? 2),
       sl_breach_count: 0,
-      metar_auto_stop: (smartAutopilot ? true : body.metar_auto_stop !== false) && autoExitEnabled,
-      auto_sell_99c: (smartAutopilot ? true : body.auto_sell_99c !== false) && autoExitEnabled,
+      metar_auto_stop:
+        (body.metar_auto_stop !== undefined ? Boolean(body.metar_auto_stop) : true) && autoExitEnabled,
+      auto_sell_99c:
+        (body.auto_sell_99c !== undefined ? Boolean(body.auto_sell_99c) : true) && autoExitEnabled,
       max_slippage_pct: Number(body.max_slippage_pct ?? 2),
       tick_size: Number(body.tick_size ?? 0.01),
       usdc_amount: usdcAmount,
@@ -735,7 +738,8 @@ export class WeatherDataStore {
     this.ensureLoaded();
     const city = String(body.city || '').trim();
     const date = String(body.date || '').trim();
-    const marketId = String(body.market_id || '').trim();
+    const rawMid = String(body.market_id || '').trim();
+    const marketId = rawMid.includes('|') ? rawMid.split('|')[0] : rawMid;
 
     const target = this.locks.find(
       (l) => l.status === 'open' && l.city === city && l.date === date && String(l.market_id) === marketId,
