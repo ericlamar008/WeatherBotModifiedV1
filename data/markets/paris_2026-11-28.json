@@ -3,11 +3,11 @@
   "city_name": "Paris",
   "date": "2026-11-28",
   "unit": "C",
-  "status": "open",
+  "status": "resolved",
   "created_at": "2026-11-27T02:20:55.972837+00:00",
   "committed_allocation": null,
-  "hours_left": 8.7,
-  "time_status": "local_day_open",
+  "hours_left": 0,
+  "time_status": "awaiting_settlement",
   "local_day_end_utc": "2026-11-28T23:00:00+00:00",
   "event_end_date": "2026-11-28T12:00:00Z",
   "last_scan": "2026-11-28T02:20:51.928553+00:00",
@@ -16,13 +16,13 @@
   "sigma": 1.037,
   "forecast_mean_shadow": 2.64,
   "model_means_raw": {
-    "ecmwf": 4.0,
+    "ecmwf": 4,
     "gfs": 4.76,
     "gem": 3.25,
     "icon_eu": 2.22
   },
   "model_spread": 1.27,
-  "observed_intraday_temp": 6.0,
+  "observed_intraday_temp": 6,
   "resolve_source_info": {
     "source_code": "wunderground",
     "station": "LFPB",
@@ -43,384 +43,384 @@
       "question": "Will the highest temperature in Paris be -1°C or below on November 28?",
       "market_id": "7363772",
       "range": [
-        -999.0,
-        -1.0
+        -999,
+        -1
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 516.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 516,
+      "spread": 0,
       "yes_token_id": "71426316719200412473495735962315394406773949853172280813477240417820943043452",
       "no_token_id": "50331175882845756310520756033407277776208740261168614081591613658481625505765",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
       "ask": 0.0005,
       "effective_ask": 0.0005,
       "market_prob": 0.0005,
       "belief_prob": 0.0002,
-      "ev": -1.0,
-      "kelly": 0.0,
+      "ev": -1,
+      "kelly": 0,
       "swing_edge": -0.0005,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
-      "prev_scan6h_model_prob": 0.0,
-      "model_prob_6h_change": 0.0,
-      "model_prob_6h_pct_change": 0.0,
-      "scan6h_model_prob": 0.0,
-      "prev_10m_model_prob": 0.0,
-      "model_prob_10m_change": 0.0,
-      "model_prob_10m_pct_change": 0.0,
-      "prev_model_prob": 0.0,
-      "model_prob_change": 0.0,
-      "model_prob_pct_change": 0.0,
+      "prev_scan6h_model_prob": 0,
+      "model_prob_6h_change": 0,
+      "model_prob_6h_pct_change": 0,
+      "scan6h_model_prob": 0,
+      "prev_10m_model_prob": 0,
+      "model_prob_10m_change": 0,
+      "model_prob_10m_pct_change": 0,
+      "prev_model_prob": 0,
+      "model_prob_change": 0,
+      "model_prob_pct_change": 0,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:37:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T04:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:17:28Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T05:57:30Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:17:29Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:37:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T06:57:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:17:31Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:37:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T07:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:17:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:24:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T08:47:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:07:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:37:50Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T09:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T10:57:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:17:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:37:37Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T11:57:39Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:17:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T12:57:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:17:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:37:46Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T13:57:36Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:23:01Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:43Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -430,50 +430,50 @@
       "question": "Will the highest temperature in Paris be 0°C on November 28?",
       "market_id": "7363773",
       "range": [
-        0.0,
-        0.0
+        0,
+        0
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 171.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 171,
+      "spread": 0,
       "yes_token_id": "22547005445359231513778144213998755062318390398520252936919292340481650948678",
       "no_token_id": "55517952246045905137539426610507793566807780281609848205597193253652395490072",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
       "ask": 0.0005,
       "effective_ask": 0.0005,
       "market_prob": 0.0005,
       "belief_prob": 0.0002,
-      "ev": -1.0,
-      "kelly": 0.0,
+      "ev": -1,
+      "kelly": 0,
       "swing_edge": -0.0005,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.0019,
       "model_prob_6h_change": -0.0019,
-      "model_prob_6h_pct_change": -100.0,
-      "scan6h_model_prob": 0.0,
+      "model_prob_6h_pct_change": -100,
+      "scan6h_model_prob": 0,
       "prev_10m_model_prob": 0.0019,
       "model_prob_10m_change": -0.0019,
-      "model_prob_10m_pct_change": -100.0,
+      "model_prob_10m_pct_change": -100,
       "prev_model_prob": 0.0019,
       "model_prob_change": -0.0019,
-      "model_prob_pct_change": -100.0,
+      "model_prob_pct_change": -100,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:29Z",
@@ -702,112 +702,112 @@
         {
           "t": "2026-11-28T14:23:01Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:43Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -817,50 +817,50 @@
       "question": "Will the highest temperature in Paris be 1°C on November 28?",
       "market_id": "7363774",
       "range": [
-        1.0,
-        1.0
+        1,
+        1
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 429.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 429,
+      "spread": 0,
       "yes_token_id": "97538035982056822370392116691349761173433594632614108891700019668742818738785",
       "no_token_id": "82643276619926128078816398080840291278669444753745065176832625932154505187548",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
       "ask": 0.0005,
       "effective_ask": 0.0005,
       "market_prob": 0.0005,
       "belief_prob": 0.0002,
-      "ev": -1.0,
-      "kelly": 0.0,
+      "ev": -1,
+      "kelly": 0,
       "swing_edge": -0.0005,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.0077,
       "model_prob_6h_change": -0.0077,
-      "model_prob_6h_pct_change": -100.0,
-      "scan6h_model_prob": 0.0,
+      "model_prob_6h_pct_change": -100,
+      "scan6h_model_prob": 0,
       "prev_10m_model_prob": 0.0077,
       "model_prob_10m_change": -0.0077,
-      "model_prob_10m_pct_change": -100.0,
+      "model_prob_10m_pct_change": -100,
       "prev_model_prob": 0.0077,
       "model_prob_change": -0.0077,
-      "model_prob_pct_change": -100.0,
+      "model_prob_pct_change": -100,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:29Z",
@@ -1089,112 +1089,112 @@
         {
           "t": "2026-11-28T14:23:01Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:43Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -1204,50 +1204,50 @@
       "question": "Will the highest temperature in Paris be 2°C on November 28?",
       "market_id": "7363775",
       "range": [
-        2.0,
-        2.0
+        2,
+        2
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 406.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 406,
+      "spread": 0,
       "yes_token_id": "23850417657546059034304259224578019427575102624316574418281575375013220069854",
       "no_token_id": "37086862075786210723731350280538586527206084188110144320874428242110489454146",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
       "ask": 0.0005,
       "effective_ask": 0.0005,
       "market_prob": 0.0005,
       "belief_prob": 0.0002,
-      "ev": -1.0,
-      "kelly": 0.0,
+      "ev": -1,
+      "kelly": 0,
       "swing_edge": -0.0005,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.0398,
       "model_prob_6h_change": -0.0398,
-      "model_prob_6h_pct_change": -100.0,
-      "scan6h_model_prob": 0.0,
+      "model_prob_6h_pct_change": -100,
+      "scan6h_model_prob": 0,
       "prev_10m_model_prob": 0.0398,
       "model_prob_10m_change": -0.0398,
-      "model_prob_10m_pct_change": -100.0,
+      "model_prob_10m_pct_change": -100,
       "prev_model_prob": 0.0398,
       "model_prob_change": -0.0398,
-      "model_prob_pct_change": -100.0,
+      "model_prob_pct_change": -100,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0015,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:29Z",
@@ -1476,112 +1476,112 @@
         {
           "t": "2026-11-28T14:23:01Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:43Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -1591,50 +1591,50 @@
       "question": "Will the highest temperature in Paris be 3°C on November 28?",
       "market_id": "7363776",
       "range": [
-        3.0,
-        3.0
+        3,
+        3
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 2781.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 2781,
+      "spread": 0,
       "yes_token_id": "91756222993666847114076726318360447278796800684227254589676069501203356893576",
       "no_token_id": "101042661334658778200430543076328060640859905177683408598501500726297352075097",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
       "ask": 0.0005,
       "effective_ask": 0.0005,
       "market_prob": 0.0005,
       "belief_prob": 0.0002,
-      "ev": -1.0,
-      "kelly": 0.0,
+      "ev": -1,
+      "kelly": 0,
       "swing_edge": -0.0005,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.2061,
       "model_prob_6h_change": -0.2061,
-      "model_prob_6h_pct_change": -100.0,
-      "scan6h_model_prob": 0.0,
+      "model_prob_6h_pct_change": -100,
+      "scan6h_model_prob": 0,
       "prev_10m_model_prob": 0.2061,
       "model_prob_10m_change": -0.2061,
-      "model_prob_10m_pct_change": -100.0,
+      "model_prob_10m_pct_change": -100,
       "prev_model_prob": 0.2061,
       "model_prob_change": -0.2061,
-      "model_prob_pct_change": -100.0,
+      "model_prob_pct_change": -100,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.014,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T04:17:29Z",
@@ -1863,112 +1863,112 @@
         {
           "t": "2026-11-28T14:23:01Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:43Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -1978,50 +1978,50 @@
       "question": "Will the highest temperature in Paris be 4°C on November 28?",
       "market_id": "7363777",
       "range": [
-        4.0,
-        4.0
+        4,
+        4
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 12365.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 12365,
+      "spread": 0,
       "yes_token_id": "89339048604000933769071427754569475576498415181868902220165111211637642016878",
       "no_token_id": "54869504854333719707440641141703401775386471187724664019538802012448613817522",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
       "ask": 0.0005,
       "effective_ask": 0.0005,
       "market_prob": 0.0005,
       "belief_prob": 0.0002,
-      "ev": -1.0,
-      "kelly": 0.0,
+      "ev": -1,
+      "kelly": 0,
       "swing_edge": -0.0005,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.4571,
       "model_prob_6h_change": -0.4571,
-      "model_prob_6h_pct_change": -100.0,
-      "scan6h_model_prob": 0.0,
+      "model_prob_6h_pct_change": -100,
+      "scan6h_model_prob": 0,
       "prev_10m_model_prob": 0.4571,
       "model_prob_10m_change": -0.4571,
-      "model_prob_10m_pct_change": -100.0,
+      "model_prob_10m_pct_change": -100,
       "prev_model_prob": 0.4571,
       "model_prob_change": -0.4571,
-      "model_prob_pct_change": -100.0,
+      "model_prob_pct_change": -100,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.276,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T06:17:29Z",
@@ -2250,112 +2250,112 @@
         {
           "t": "2026-11-28T14:23:01Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:43Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -2365,50 +2365,50 @@
       "question": "Will the highest temperature in Paris be 5°C on November 28?",
       "market_id": "7363778",
       "range": [
-        5.0,
-        5.0
+        5,
+        5
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 29114.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 29114,
+      "spread": 0,
       "yes_token_id": "9653638110603160453643967146442243486649683026214287890815000316946670231496",
       "no_token_id": "78255880496552333960510129042498149235192012282149679252656221399678834619638",
-      "model_prob": 0.0,
+      "model_prob": 0,
       "intraday_eliminated": true,
       "side": "YES",
       "ask": 0.0005,
       "effective_ask": 0.0005,
       "market_prob": 0.0005,
       "belief_prob": 0.0002,
-      "ev": -1.0,
-      "kelly": 0.0,
+      "ev": -1,
+      "kelly": 0,
       "swing_edge": -0.0005,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.2299,
       "model_prob_6h_change": -0.2299,
-      "model_prob_6h_pct_change": -100.0,
-      "scan6h_model_prob": 0.0,
+      "model_prob_6h_pct_change": -100,
+      "scan6h_model_prob": 0,
       "prev_10m_model_prob": 0.2299,
       "model_prob_10m_change": -0.2299,
-      "model_prob_10m_pct_change": -100.0,
+      "model_prob_10m_pct_change": -100,
       "prev_model_prob": 0.2299,
       "model_prob_change": -0.2299,
-      "model_prob_pct_change": -100.0,
+      "model_prob_pct_change": -100,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.58,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T07:47:30Z",
@@ -2637,112 +2637,112 @@
         {
           "t": "2026-11-28T14:23:01Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T14:47:43Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:07:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:37:38Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T15:57:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:17:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:37:44Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T16:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:37:35Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T17:57:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:17:34Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:37:42Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T18:57:32Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:17:33Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         },
         {
           "t": "2026-11-28T19:37:41Z",
           "p": 0.0005,
-          "mp": 0.0,
+          "mp": 0,
           "bid": null,
           "ask": 0.001
         }
@@ -2752,15 +2752,15 @@
       "question": "Will the highest temperature in Paris be 6°C on November 28?",
       "market_id": "7363779",
       "range": [
-        6.0,
-        6.0
+        6,
+        6
       ],
       "yes_price": 0.9995,
       "no_price": 0.0085,
       "best_bid": 0.999,
-      "best_ask": 1.0,
-      "bid_ask_spread": 0.0,
-      "volume": 17201.0,
+      "best_ask": 1,
+      "bid_ask_spread": 0,
+      "volume": 17201,
       "spread": 0.001,
       "yes_token_id": "70217065218144963788269299419734793194001090459387811900676778030784546016575",
       "no_token_id": "112416225735229277943402840759646709697363984938352251691446422453833739288957",
@@ -2772,30 +2772,30 @@
       "market_prob": 0.9995,
       "belief_prob": 0.6974,
       "ev": -0.3023,
-      "kelly": 0.0,
+      "kelly": 0,
       "swing_edge": -0.4648,
       "swing_upside_pct": -46.5,
       "sell_value": 0.991,
       "prev_scan6h_model_prob": 0.0457,
       "model_prob_6h_change": 0.489,
-      "model_prob_6h_pct_change": 1070.0,
+      "model_prob_6h_pct_change": 1070,
       "scan6h_model_prob": 0.5347,
       "prev_10m_model_prob": 0.0457,
       "model_prob_10m_change": 0.489,
-      "model_prob_10m_pct_change": 1070.0,
+      "model_prob_10m_pct_change": 1070,
       "prev_model_prob": 0.0457,
       "model_prob_change": 0.489,
-      "model_prob_pct_change": 1070.0,
+      "model_prob_pct_change": 1070,
       "prev_10m_yes_price": 0.9995,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.125,
       "yes_price_6h_change": 0.008,
       "yes_price_6h_pct_change": 0.8,
       "scan6h_yes_price": 0.9915,
       "prev_yes_price": 0.9995,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T07:57:33Z",
@@ -3061,77 +3061,77 @@
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T16:37:44Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T16:57:34Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T17:17:34Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T17:37:35Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T17:57:34Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T18:17:34Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T18:37:42Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T18:57:32Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T19:17:33Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         },
         {
           "t": "2026-11-28T19:37:41Z",
           "p": 0.9995,
           "mp": 0.5347,
           "bid": 0.999,
-          "ask": 1.0
+          "ask": 1
         }
       ]
     },
@@ -3139,15 +3139,15 @@
       "question": "Will the highest temperature in Paris be 7°C on November 28?",
       "market_id": "7363780",
       "range": [
-        7.0,
-        7.0
+        7,
+        7
       ],
       "yes_price": 0.0005,
       "no_price": 0.998,
       "best_bid": 0.001,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 7825.0,
+      "bid_ask_spread": 0,
+      "volume": 7825,
       "spread": 0.002,
       "yes_token_id": "33488873050160019772249934406213926140391626092389573223579950369895449869455",
       "no_token_id": "90662525291996964338342123732554854245399903449890985117166446379323522491889",
@@ -3161,7 +3161,7 @@
       "ev": 104.8,
       "kelly": 0.0525,
       "swing_edge": 0.3239,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": 0.001,
       "prev_scan6h_model_prob": 0.0087,
       "model_prob_6h_change": 0.3157,
@@ -3174,15 +3174,15 @@
       "model_prob_change": 0.3157,
       "model_prob_pct_change": 3628.7,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0045,
       "yes_price_6h_change": -0.0015,
-      "yes_price_6h_pct_change": -75.0,
+      "yes_price_6h_pct_change": -75,
       "scan6h_yes_price": 0.002,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:29Z",
@@ -3526,16 +3526,16 @@
       "question": "Will the highest temperature in Paris be 8°C on November 28?",
       "market_id": "7363781",
       "range": [
-        8.0,
-        8.0
+        8,
+        8
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 1565.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 1565,
+      "spread": 0,
       "yes_token_id": "86678028371637461117075314913548904162560687365395066975142150578743493986380",
       "no_token_id": "89389872496858614491387440525701428053475798482670830454766510992613582940921",
       "model_prob": 0.101,
@@ -3548,7 +3548,7 @@
       "ev": 130.6,
       "kelly": 0.0163,
       "swing_edge": 0.1005,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.0021,
       "model_prob_6h_change": 0.0989,
@@ -3561,15 +3561,15 @@
       "model_prob_change": 0.0989,
       "model_prob_pct_change": 4709.5,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.002,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:29Z",
@@ -3913,16 +3913,16 @@
       "question": "Will the highest temperature in Paris be 9°C or higher on November 28?",
       "market_id": "7363782",
       "range": [
-        9.0,
-        999.0
+        9,
+        999
       ],
       "yes_price": 0.0005,
       "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
-      "bid_ask_spread": 0.0,
-      "volume": 632.0,
-      "spread": 0.0,
+      "bid_ask_spread": 0,
+      "volume": 632,
+      "spread": 0,
       "yes_token_id": "54548393149104929809933122516243188626994732710662513832897893619474380372660",
       "no_token_id": "94940925358739799335742738755147772915756108721439872714464705804759760803297",
       "model_prob": 0.0399,
@@ -3935,7 +3935,7 @@
       "ev": 51.2,
       "kelly": 0.0064,
       "swing_edge": 0.0394,
-      "swing_upside_pct": 0.0,
+      "swing_upside_pct": 0,
       "sell_value": null,
       "prev_scan6h_model_prob": 0.0011,
       "model_prob_6h_change": 0.0388,
@@ -3948,15 +3948,15 @@
       "model_prob_change": 0.0388,
       "model_prob_pct_change": 3527.3,
       "prev_10m_yes_price": 0.0005,
-      "yes_price_10m_change": 0.0,
-      "yes_price_10m_pct_change": 0.0,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "prev_scan6h_yes_price": 0.0005,
-      "yes_price_6h_change": 0.0,
-      "yes_price_6h_pct_change": 0.0,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "scan6h_yes_price": 0.0005,
       "prev_yes_price": 0.0005,
-      "yes_price_change": 0.0,
-      "yes_price_pct_change": 0.0,
+      "yes_price_change": 0,
+      "yes_price_pct_change": 0,
       "price_history": [
         {
           "t": "2026-11-28T03:57:29Z",
@@ -4302,8 +4302,8 @@
       "market_id": "7363779",
       "question": "Will the highest temperature in Paris be 6°C on November 28?",
       "range": [
-        6.0,
-        6.0
+        6,
+        6
       ],
       "side": "YES",
       "price": 0.9915,
@@ -4311,19 +4311,20 @@
       "ev": -0.2994,
       "market_prob": 0.9915,
       "role": "main_signal",
-      "units": 30.0,
+      "units": 30,
       "sell_value": 0.991
     }
   ],
-  "total_allocated_units": 30.0,
+  "total_allocated_units": 30,
   "portfolio_score": -0.166536,
   "worst_case_loss_frac": 0.3,
   "best_case_pnl_units": 0.26,
-  "worst_case_pnl_units": -30.0,
+  "worst_case_pnl_units": -30,
   "success_probability": 0.5293,
-  "confidence": 1.0,
+  "confidence": 1,
   "balance_units": 100,
   "strategy_version": "auto-10e8fb8cc8948d98",
   "last_price_refresh": "2026-11-28T19:37:40.157930+00:00",
-  "last_lite_refresh": "2026-11-28T14:20:56.913821+00:00"
+  "last_lite_refresh": "2026-11-28T14:20:56.913821+00:00",
+  "actual_temp": 4
 }
