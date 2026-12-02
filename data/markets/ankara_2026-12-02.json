@@ -5,7 +5,7 @@
   "unit": "C",
   "status": "open",
   "market_type": "max",
-  "hours_left": 3.37,
+  "hours_left": 3.2,
   "time_status": "local_day_open",
   "last_scan": "2026-12-02T02:15:58.818Z",
   "last_lite_refresh": "2026-12-02T16:46:02.500Z",
@@ -87,7 +87,9 @@
       "ev": -0.4743,
       "model_prob_6h_change": 0,
       "model_prob_change": 0,
-      "yes_price_change": 0
+      "yes_price_change": 0,
+      "scan6h_model_prob": 0.0432,
+      "model_prob_10m_change": 0
     },
     {
       "question": "Will the highest temperature in Ankara be 3°C on December 2?",
@@ -109,17 +111,19 @@
       "intraday_eliminated": false,
       "prev_scan6h_yes_price": 0.13,
       "scan6h_yes_price": 0.125,
-      "yes_price_6h_change": -0.005,
-      "yes_price_6h_pct_change": -3.8,
+      "yes_price_6h_change": 0.01,
+      "yes_price_6h_pct_change": 8,
       "prev_scan6h_model_prob": 0.2105,
-      "prev_10m_yes_price": 0.105,
-      "yes_price_10m_change": 0.03,
-      "yes_price_10m_pct_change": 28.6,
+      "prev_10m_yes_price": 0.135,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
       "belief_prob": 0.1678,
       "ev": 0.3424,
       "model_prob_6h_change": 0,
       "model_prob_change": 0,
-      "yes_price_change": -0.005
+      "yes_price_change": 0,
+      "scan6h_model_prob": 0.2105,
+      "model_prob_10m_change": 0
     },
     {
       "question": "Will the highest temperature in Ankara be 4°C on December 2?",
@@ -128,11 +132,11 @@
         4,
         4
       ],
-      "yes_price": 0.0365,
-      "no_price": 0.9635,
+      "yes_price": 0.04,
+      "no_price": 0.96,
       "best_bid": 0.003,
-      "best_ask": 0.07,
-      "bid_ask_spread": 0.067,
+      "best_ask": 0.077,
+      "bid_ask_spread": 0.074,
       "ask": 0.075,
       "effective_ask": 0.075,
       "yes_token_id": "57796233327449136895605470953013740313373342723848020851257138701893771107306",
@@ -141,17 +145,19 @@
       "intraday_eliminated": false,
       "prev_scan6h_yes_price": 0.0505,
       "scan6h_yes_price": 0.0425,
-      "yes_price_6h_change": -0.008,
-      "yes_price_6h_pct_change": -15.8,
+      "yes_price_6h_change": -0.0025,
+      "yes_price_6h_pct_change": -5.9,
       "prev_scan6h_model_prob": 0.4497,
-      "prev_10m_yes_price": 0.042,
-      "yes_price_10m_change": -0.0055,
-      "yes_price_10m_pct_change": -13.1,
+      "prev_10m_yes_price": 0.0365,
+      "yes_price_10m_change": 0.0035,
+      "yes_price_10m_pct_change": 9.6,
       "belief_prob": 0.2461,
       "ev": 4.7906,
       "model_prob_6h_change": 0,
       "model_prob_change": 0,
-      "yes_price_change": -0.008
+      "yes_price_change": 0.0035,
+      "scan6h_model_prob": 0.4497,
+      "model_prob_10m_change": 0
     },
     {
       "question": "Will the highest temperature in Ankara be 5°C on December 2?",
@@ -173,8 +179,8 @@
       "intraday_eliminated": false,
       "prev_scan6h_yes_price": 0.001,
       "scan6h_yes_price": 0.0005,
-      "yes_price_6h_change": -0.0005,
-      "yes_price_6h_pct_change": -50,
+      "yes_price_6h_change": 0.0005,
+      "yes_price_6h_pct_change": 0.1,
       "prev_scan6h_model_prob": 0.2337,
       "prev_10m_yes_price": 0.001,
       "yes_price_10m_change": 0,
@@ -183,7 +189,9 @@
       "ev": null,
       "model_prob_6h_change": 0,
       "model_prob_change": 0,
-      "yes_price_change": -0.0005
+      "yes_price_change": 0,
+      "scan6h_model_prob": 0.2337,
+      "model_prob_10m_change": 0
     },
     {
       "question": "Will the highest temperature in Ankara be 6°C on December 2?",
@@ -205,8 +213,8 @@
       "intraday_eliminated": false,
       "prev_scan6h_yes_price": 0.001,
       "scan6h_yes_price": 0.0005,
-      "yes_price_6h_change": -0.0005,
-      "yes_price_6h_pct_change": -50,
+      "yes_price_6h_change": 0.0005,
+      "yes_price_6h_pct_change": 0.1,
       "prev_scan6h_model_prob": 0.0494,
       "prev_10m_yes_price": 0.001,
       "yes_price_10m_change": 0,
@@ -215,7 +223,9 @@
       "ev": null,
       "model_prob_6h_change": 0,
       "model_prob_change": 0,
-      "yes_price_change": -0.0005
+      "yes_price_change": 0,
+      "scan6h_model_prob": 0.0494,
+      "model_prob_10m_change": 0
     },
     {
       "question": "Will the highest temperature in Ankara be 7°C on December 2?",
@@ -377,5 +387,8 @@
       "model_prob_change": 0,
       "yes_price_change": 0
     }
-  ]
+  ],
+  "observed_intraday_date": "2026-12-02",
+  "observed_intraday_source": "metar",
+  "metar_obs_time": "2026-12-02T17:20:00.000Z"
 }
