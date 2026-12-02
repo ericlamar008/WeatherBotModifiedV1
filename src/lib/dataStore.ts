@@ -977,7 +977,8 @@ export class WeatherDataStore {
           const { pctInt } = calcCentConsistentPct(ol.entry_price, ol.last_price ?? ol.entry_price);
           const pctStr = pctInt != null ? `${pctInt >= 0 ? '+' : ''}${pctInt}%` : '0%';
           const sideTag = ol.side === 'NO' ? ' [NO]' : '';
-          lines.push(` • ${name} (${ol.date}) ${label}${sideTag}: ${entryC ?? '-'}¢ → ${lastC ?? '-'}¢ (${pctStr})`);
+          const link = buildPolymarketUrl(ol.city, ol.date, mtype === 'min');
+          lines.push(` • <a href="${link}">${name}</a> (${ol.date}) ${label}${sideTag}: ${entryC ?? '-'}¢ → ${lastC ?? '-'}¢ (${pctStr})`);
         }
       } else {
         lines.push('🔓 در حال حاضر هیچ پوزیشن بازی فعال نیست.');

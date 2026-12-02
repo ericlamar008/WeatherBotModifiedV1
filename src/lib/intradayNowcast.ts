@@ -151,7 +151,13 @@ export interface IntradayNowcastInput {
   localHourDecimal: number; // 0..24 in city's local timezone
   observedIntradayExtreme?: number | null; // today's max so far (for max) or min so far (for min)
   observedLatestTemp?: number | null; // most recent METAR thermometer reading
-  nwpExpectedCurrentHourTemp?: number | null; // NWP hourly temperature expected at this local hour
+  nwpExpectedCurrentHourTemp?: number | null; // NWP hourly temperature expected at METAR observation hour
+  /** Additive calibration bias already included in forecastMean (subtracted from raw anomaly to avoid double-counting) */
+  appliedCalibrationBias?: number | null;
+  /** Age of latest METAR reading in minutes; readings older than 90m are skipped for diurnal anomaly */
+  metarObsAgeMinutes?: number | null;
+  /** True when the live station is NOT the official Polymarket resolution station (e.g. VHHH proxy for HKO) */
+  isProxyStation?: boolean;
 }
 
 export interface IntradayNowcastResult {
@@ -166,10 +172,10 @@ export interface IntradayNowcastResult {
 /**
  * Physics-based Intraday METAR Diurnal Nowcast Assimilation + Afternoon Sigma Tightening.
  * - Strictly NO-OP for future days (D1/D2, i.e., isLocalToday === false)
- * - Gently assimilates live airport METAR vs NWP current-hour temperature anomaly during
- *   the daytime heating window (08:30–17:00 local for max; 01:00–08:30 local for min)
- * - Enforces physical monotonicity (daily max >= observed intraday max; daily min <= observed min)
- * - Smoothly tightens sigma after solar peak (13:00+ local for max) with safe lower floors
+ * - Gently assimilates live airport METAR vs bias-adjusted NWP hourly temperature anomaly
+ *   matched to the exact METAR observation time (preventing time-drift & bias double-counting)
+ * - Enforces physical monotonicity ONLY when the station is the actual resolution station
+ * - Smoothly tightens sigma after solar peak with realistic lower floors
  */
 export function computeIntradayMetarNowcast(input: IntradayNowcastInput): IntradayNowcastResult {
   const {
@@ -182,6 +188,9 @@ export function computeIntradayMetarNowcast(input: IntradayNowcastInput): Intrad
     observedIntradayExtreme,
     observedLatestTemp,
     nwpExpectedCurrentHourTemp,
+    appliedCalibrationBias,
+    metarObsAgeMinutes,
+    isProxyStation,
   } = input;
 
   if (!isLocalToday) {
@@ -195,45 +204,52 @@ export function computeIntradayMetarNowcast(input: IntradayNowcastInput): Intrad
     };
   }
 
-  const maxShiftCap = unit === 'F' ? 2.7 : 1.5;
-  const sigmaFloor = unit === 'F' ? 0.72 : 0.42;
+  const maxShiftCap = unit === 'F' ? 1.8 : 1.0;
+  const sigmaFloor = unit === 'F' ? 0.9 : 0.55;
   const postPeakCloseGap = unit === 'F' ? 2.2 : 1.2;
+  const obsIsFresh = metarObsAgeMinutes == null || (Number.isFinite(metarObsAgeMinutes) && metarObsAgeMinutes <= 90);
 
   let mean = forecastMean;
   let sigmaFactor = 1.0;
   const reasons: string[] = [];
 
-  // 1. Live Diurnal Anomaly Assimilation (METAR latest vs NWP expected for current local hour)
+  // 1. Live Diurnal Anomaly Assimilation (METAR latest vs bias-adjusted NWP expected at METAR hour)
+  // Skip when observation is stale (> 90 min) or comes from a non-resolution proxy airport (e.g., VHHH vs HKO).
   if (
+    !isProxyStation &&
+    obsIsFresh &&
     observedLatestTemp != null &&
     Number.isFinite(observedLatestTemp) &&
     nwpExpectedCurrentHourTemp != null &&
     Number.isFinite(nwpExpectedCurrentHourTemp)
   ) {
-    const anomaly = observedLatestTemp - nwpExpectedCurrentHourTemp;
+    const biasOffset =
+      appliedCalibrationBias != null && Number.isFinite(appliedCalibrationBias) ? appliedCalibrationBias : 0;
+    const expectedAtStation = nwpExpectedCurrentHourTemp + biasOffset;
+    const anomaly = observedLatestTemp - expectedAtStation;
     let weight = 0;
 
     if (marketType === 'max') {
-      if (localHourDecimal >= 8.5 && localHourDecimal < 12.0) {
-        // Morning heating ramp: 0.15 -> 0.45
-        weight = 0.15 + ((localHourDecimal - 8.5) / 3.5) * 0.3;
+      if (localHourDecimal >= 9.0 && localHourDecimal < 12.0) {
+        // Morning heating ramp: 0.12 -> 0.30
+        weight = 0.12 + ((localHourDecimal - 9.0) / 3.0) * 0.18;
       } else if (localHourDecimal >= 12.0 && localHourDecimal <= 15.5) {
-        // Peak solar heating window: 0.45 -> 0.58
-        weight = 0.45 + Math.min(1, (localHourDecimal - 12.0) / 2.0) * 0.13;
+        // Peak solar heating window: 0.30 -> 0.42
+        weight = 0.3 + Math.min(1, (localHourDecimal - 12.0) / 2.0) * 0.12;
       } else if (localHourDecimal > 15.5 && localHourDecimal <= 17.5) {
-        // Late afternoon fade: 0.58 -> 0.20
-        weight = 0.58 - ((localHourDecimal - 15.5) / 2.0) * 0.38;
+        // Late afternoon fade: 0.42 -> 0.15
+        weight = 0.42 - ((localHourDecimal - 15.5) / 2.0) * 0.27;
       }
     } else {
       // Min temperature occurs around pre-dawn / early morning (01:00 - 08:30 local)
       if (localHourDecimal >= 1.0 && localHourDecimal <= 7.5) {
-        weight = 0.2 + Math.min(1, (localHourDecimal - 1.0) / 4.5) * 0.35;
+        weight = 0.15 + Math.min(1, (localHourDecimal - 1.0) / 4.5) * 0.25;
       } else if (localHourDecimal > 7.5 && localHourDecimal <= 9.5) {
-        weight = 0.55 - ((localHourDecimal - 7.5) / 2.0) * 0.35;
+        weight = 0.4 - ((localHourDecimal - 7.5) / 2.0) * 0.25;
       }
     }
 
-    if (weight > 0 && Math.abs(anomaly) >= (unit === 'F' ? 0.3 : 0.15)) {
+    if (weight > 0 && Math.abs(anomaly) >= (unit === 'F' ? 0.4 : 0.2)) {
       const rawShift = anomaly * weight;
       const clampedShift = Math.max(-maxShiftCap, Math.min(maxShiftCap, rawShift));
       mean += clampedShift;
@@ -243,31 +259,29 @@ export function computeIntradayMetarNowcast(input: IntradayNowcastInput): Intrad
     }
   }
 
-  // 2. Post-Peak Anchoring & Dynamic Sigma Tightening (only when observed intraday extreme is available)
-  if (observedIntradayExtreme != null && Number.isFinite(observedIntradayExtreme)) {
+  // 2. Post-Peak Anchoring & Dynamic Sigma Tightening (only from the official resolution station!)
+  if (!isProxyStation && observedIntradayExtreme != null && Number.isFinite(observedIntradayExtreme)) {
     if (marketType === 'max') {
-      // Physical lower bound: daily maximum cannot be below what already occurred today
+      // Physical lower bound: daily maximum cannot be below what already occurred today at the resolution station
       if (observedIntradayExtreme > mean) {
         mean = observedIntradayExtreme;
         reasons.push(`کف فیزیکی METAR (${observedIntradayExtreme.toFixed(1)}°${unit})`);
       }
 
       // Afternoon sigma tightening as peak heating passes
-      if (localHourDecimal >= 13.0 && localHourDecimal < 16.0) {
-        const progress = (localHourDecimal - 13.0) / 3.0;
-        sigmaFactor = 1.0 - progress * 0.18; // 1.00 -> 0.82
+      if (localHourDecimal >= 13.5 && localHourDecimal < 16.0) {
+        const progress = (localHourDecimal - 13.5) / 2.5;
+        sigmaFactor = 1.0 - progress * 0.15; // 1.00 -> 0.85
       } else if (localHourDecimal >= 16.0) {
         const gapToForecast = Math.max(0, mean - observedIntradayExtreme);
         if (gapToForecast <= postPeakCloseGap) {
-          // Solar peak is largely behind us; anchor mean smoothly toward observed max
           const lateProgress = Math.min(1.0, (localHourDecimal - 16.0) / 3.5);
           const anchorWeight = 0.35 + lateProgress * 0.45; // 0.35 at 16:00 -> 0.80 at 19:30
           mean = (1 - anchorWeight) * mean + anchorWeight * observedIntradayExtreme;
-          sigmaFactor = Math.max(0.58, 0.82 - lateProgress * 0.24);
+          sigmaFactor = Math.max(0.62, 0.85 - lateProgress * 0.23);
           reasons.push(`تثبیت پس از اوج گرمایش (σ×${sigmaFactor.toFixed(2)})`);
         } else {
-          // Observed max still lags noticeably behind model -> keep moderate sigma tightening
-          sigmaFactor = 0.85;
+          sigmaFactor = 0.88;
         }
       }
     } else {
@@ -282,7 +296,7 @@ export function computeIntradayMetarNowcast(input: IntradayNowcastInput): Intrad
           const postDawnProg = Math.min(1.0, (localHourDecimal - 9.0) / 4.0);
           const anchorWeight = 0.35 + postDawnProg * 0.45;
           mean = (1 - anchorWeight) * mean + anchorWeight * observedIntradayExtreme;
-          sigmaFactor = Math.max(0.6, 0.85 - postDawnProg * 0.25);
+          sigmaFactor = Math.max(0.62, 0.85 - postDawnProg * 0.23);
           reasons.push(`تثبیت پس از کمینهٔ صبحگاهی (σ×${sigmaFactor.toFixed(2)})`);
         }
       }
@@ -337,6 +351,354 @@ export function getLocalDateAndHour(
   }
 }
 
+export interface RawMetarObservation {
+  icaoId?: string;
+  temp?: number | null;
+  obsTime?: number; // Unix epoch seconds
+  reportTime?: string;
+  rawOb?: string;
+  metarType?: string;
+}
+
+export interface LocalDayMetarSummary {
+  maxC: number;
+  minC: number;
+  latestC: number;
+  latestObsTime: number; // Unix epoch seconds
+  latestObsIso: string;
+  count: number;
+}
+
+/**
+ * Extracts exact tenth-degree Celsius temperature from the METAR remark T-group (e.g. `T02220111` => +22.2°C,
+ * `T10150050` => -1.5°C) when present, matching Polymarket's official resolution rule.
+ */
+export function parseMetarTenthTempC(rawOb?: string | null): number | null {
+  if (!rawOb) return null;
+  const rmkIdx = rawOb.indexOf('RMK');
+  const searchStr = rmkIdx >= 0 ? rawOb.slice(rmkIdx) : rawOb;
+  const m = /\bT([01])(\d{3})([01]\d{3})?\b/.exec(searchStr);
+  if (!m) return null;
+  const sign = m[1] === '1' ? -1 : 1;
+  const val = (Number(m[2]) / 10) * sign;
+  return Number.isFinite(val) ? Number(val.toFixed(1)) : null;
+}
+
+/**
+ * Aggregates METAR observations strictly for ONE local calendar date in `tz`.
+ * - Prevents yesterday's high/low from leaking into today's `observed_intraday_temp` across the 24h METAR window.
+ * - Excludes special `SPECI` reports per Polymarket resolution rules.
+ * - Prefers RMK T-group tenth-degree temperatures when available.
+ */
+export function aggregateMetarForLocalDate(
+  observations: RawMetarObservation[],
+  tz: string,
+  targetLocalDate: string,
+): LocalDayMetarSummary | null {
+  let maxC = -Infinity;
+  let minC = Infinity;
+  let latestC = 0;
+  let latestObsTime = -1;
+  let count = 0;
+
+  for (const obs of observations || []) {
+    const rawOb = String(obs.rawOb || '').trim();
+    const metarType = String(obs.metarType || '').trim().toUpperCase();
+    if (metarType === 'SPECI' || /^SPECI\b/i.test(rawOb)) {
+      continue;
+    }
+
+    const obsTs = Number(obs.obsTime ?? 0);
+    if (!Number.isFinite(obsTs) || obsTs <= 0) continue;
+
+    const obsDateObj = new Date(obsTs * 1000);
+    const { localDate } = getLocalDateAndHour(tz, obsDateObj);
+    if (localDate !== targetLocalDate) continue;
+
+    const preciseC = parseMetarTenthTempC(rawOb);
+    const fallbackC = obs.temp != null && Number.isFinite(Number(obs.temp)) ? Number(obs.temp) : null;
+    const tC = preciseC != null ? preciseC : fallbackC;
+    if (tC == null) continue;
+
+    count++;
+    if (tC > maxC) maxC = tC;
+    if (tC < minC) minC = tC;
+    if (obsTs >= latestObsTime) {
+      latestObsTime = obsTs;
+      latestC = tC;
+    }
+  }
+
+  if (count === 0) return null;
+  return {
+    maxC: Number(maxC.toFixed(1)),
+    minC: Number(minC.toFixed(1)),
+    latestC: Number(latestC.toFixed(1)),
+    latestObsTime,
+    latestObsIso: new Date(latestObsTime * 1000).toISOString(),
+    count,
+  };
+}
+
+/**
+ * Looks up interpolated NWP expected temperature for a given local date + fractional local hour
+ * from a city's hourly consensus table (`"YYYY-MM-DDTHH" -> temp`).
+ */
+export function lookupInterpolatedHourlyTemp(
+  hourlyConsensus: Record<string, number> | null | undefined,
+  localDate: string,
+  localHourDecimal: number,
+): number | null {
+  if (!hourlyConsensus) return null;
+  const h0 = Math.max(0, Math.min(23, Math.floor(localHourDecimal)));
+  const frac = Math.max(0, Math.min(1, localHourDecimal - h0));
+  const k0 = `${localDate}T${String(h0).padStart(2, '0')}`;
+  const v0 = hourlyConsensus[k0];
+  if (v0 == null || !Number.isFinite(Number(v0))) return null;
+
+  if (h0 < 23 && frac > 0.05) {
+    const k1 = `${localDate}T${String(h0 + 1).padStart(2, '0')}`;
+    const v1 = hourlyConsensus[k1];
+    if (v1 != null && Number.isFinite(Number(v1))) {
+      return Number((Number(v0) * (1 - frac) + Number(v1) * frac).toFixed(2));
+    }
+  }
+  return Number(Number(v0).toFixed(2));
+}
+
+export interface ParsedOpenMeteoBatch {
+  daily: Record<string, { max: Record<string, number>; min: Record<string, number> }>;
+  /** Keyed by local date YYYY-MM-DD -> ("YYYY-MM-DDTHH" -> median NWP hourly temp) */
+  hourlyByDate: Record<string, Record<string, number>>;
+}
+
+/**
+ * Parses a single batched Open-Meteo multi-model response (`&models=ecmwf_ifs025,gfs_seamless,...`)
+ * into per-date daily max/min model maps and per-date hourly median consensus curves.
+ * Also seamlessly handles single-model un-suffixed responses as a fallback.
+ */
+export function parseOpenMeteoMultiModelResponse(
+  payload: {
+    daily?: Record<string, unknown>;
+    hourly?: Record<string, unknown>;
+  } | null,
+  models: NwpModelSpec[],
+  dates: string[],
+  citySlug: string,
+): ParsedOpenMeteoBatch {
+  const daily: Record<string, { max: Record<string, number>; min: Record<string, number> }> = {};
+  const hourlyBucketsByDate: Record<string, Record<string, number[]>> = {};
+  for (const d of dates) {
+    daily[d] = { max: {}, min: {} };
+    hourlyBucketsByDate[d] = {};
+  }
+  if (!payload) return { daily, hourlyByDate: {} };
+
+  const dObj = payload.daily || {};
+  const dTimes = Array.isArray(dObj.time) ? (dObj.time as string[]) : [];
+  const hObj = payload.hourly || {};
+  const hTimes = Array.isArray(hObj.time) ? (hObj.time as string[]) : [];
+
+  for (const { key, apiModel } of models) {
+    const maxArr =
+      (Array.isArray(dObj[`temperature_2m_max_${apiModel}`])
+        ? (dObj[`temperature_2m_max_${apiModel}`] as Array<number | null>)
+        : models.length === 1 && Array.isArray(dObj.temperature_2m_max)
+          ? (dObj.temperature_2m_max as Array<number | null>)
+          : []) || [];
+    const minArr =
+      (Array.isArray(dObj[`temperature_2m_min_${apiModel}`])
+        ? (dObj[`temperature_2m_min_${apiModel}`] as Array<number | null>)
+        : models.length === 1 && Array.isArray(dObj.temperature_2m_min)
+          ? (dObj.temperature_2m_min as Array<number | null>)
+          : []) || [];
+
+    for (let i = 0; i < dTimes.length; i++) {
+      const dt = dTimes[i];
+      if (!daily[dt]) continue;
+      if (maxArr[i] != null && Number.isFinite(Number(maxArr[i]))) {
+        daily[dt].max[key] = Number(Number(maxArr[i]).toFixed(2));
+      }
+      if (minArr[i] != null && Number.isFinite(Number(minArr[i]))) {
+        daily[dt].min[key] = Number(Number(minArr[i]).toFixed(2));
+      }
+    }
+
+    // Skip pruned GEM on hourly consensus for GEM_PRUNED_CITIES
+    if (key === 'gem' && GEM_PRUNED_CITIES.has(citySlug)) continue;
+
+    const hTemps =
+      (Array.isArray(hObj[`temperature_2m_${apiModel}`])
+        ? (hObj[`temperature_2m_${apiModel}`] as Array<number | null>)
+        : models.length === 1 && Array.isArray(hObj.temperature_2m)
+          ? (hObj.temperature_2m as Array<number | null>)
+          : []) || [];
+
+    for (let i = 0; i < hTimes.length; i++) {
+      const ts = hTimes[i];
+      if (!ts || ts.length < 13) continue;
+      const dt = ts.slice(0, 10);
+      if (!hourlyBucketsByDate[dt]) continue;
+      if (hTemps[i] == null || !Number.isFinite(Number(hTemps[i]))) continue;
+      const hourKey = ts.slice(0, 13);
+      if (!hourlyBucketsByDate[dt][hourKey]) hourlyBucketsByDate[dt][hourKey] = [];
+      hourlyBucketsByDate[dt][hourKey].push(Number(hTemps[i]));
+    }
+  }
+
+  const hourlyByDate: Record<string, Record<string, number>> = {};
+  for (const [dt, buckets] of Object.entries(hourlyBucketsByDate)) {
+    const curve: Record<string, number> = {};
+    for (const [hk, vals] of Object.entries(buckets)) {
+      if (vals.length === 0) continue;
+      const sorted = [...vals].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const med = sorted.length % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+      curve[hk] = Number(med.toFixed(2));
+    }
+    hourlyByDate[dt] = curve;
+  }
+
+  return { daily, hourlyByDate };
+}
+
+export interface ScanDeltaPreviousState {
+  yes_price?: number | null;
+  model_prob?: number | null;
+  scan3h_yes_price?: number | null;
+  prev_scan3h_yes_price?: number | null;
+  scan6h_yes_price?: number | null;
+  prev_scan6h_yes_price?: number | null;
+  scan3h_model_prob?: number | null;
+  prev_scan3h_model_prob?: number | null;
+  scan6h_model_prob?: number | null;
+  prev_scan6h_model_prob?: number | null;
+  prev_10m_yes_price?: number | null;
+  yes_price_10m_change?: number | null;
+  yes_price_10m_pct_change?: number | null;
+  model_prob_10m_change?: number | null;
+  model_prob_6h_change?: number | null;
+}
+
+export interface ScanDeltaResult {
+  prev_scan6h_yes_price: number | null;
+  scan6h_yes_price: number | null;
+  yes_price_6h_change: number;
+  yes_price_6h_pct_change: number;
+  prev_scan6h_model_prob: number | null;
+  scan6h_model_prob: number | null;
+  model_prob_6h_change: number;
+  model_prob_10m_change: number;
+  model_prob_change: number;
+  prev_10m_yes_price: number | null;
+  yes_price_10m_change: number;
+  yes_price_10m_pct_change: number;
+  yes_price_change: number;
+}
+
+/**
+ * Pure 3-hour & 10-minute delta engine for both model probability and market YES price.
+ * - On 3h/daily scans (`scanKind === '3h'`):
+ *   - Rotates the 3h baseline ONLY when `shouldRotateBaseline` is true (>= 105 min elapsed since last 3h baseline)
+ *     so back-to-back scans or retries never wipe real 3h deltas to 0.0%.
+ *   - Measures 3h change against the previous 3h baseline (`old.scan6h_*` when rotating, `old.prev_scan6h_*` when not).
+ *   - Measures 10m change against the immediate prior `old.yes_price` / `old.model_prob`.
+ * - On 10m price refresh (`scanKind === '10m'`):
+ *   - Updates 10m price change vs immediate prior `old.yes_price`
+ *   - Recomputes live 3h price change vs `old.scan6h_yes_price` (never leaving it stuck at 0!)
+ *   - Preserves model probability 3h deltas untouched.
+ */
+export function computeScanDeltas(params: {
+  scanKind: '3h' | '10m';
+  shouldRotateBaseline: boolean;
+  newYesPrice: number | null;
+  newModelProb: number | null;
+  prev: ScanDeltaPreviousState | null | undefined;
+}): ScanDeltaResult {
+  const { scanKind, shouldRotateBaseline, newYesPrice, newModelProb, prev } = params;
+  const oldYes = prev?.yes_price ?? null;
+  const oldModel = prev?.model_prob ?? null;
+
+  const existing3hPriceAnchor = prev?.scan3h_yes_price ?? prev?.scan6h_yes_price ?? oldYes;
+  const existingPrev3hPrice = prev?.prev_scan3h_yes_price ?? prev?.prev_scan6h_yes_price ?? existing3hPriceAnchor;
+
+  const existing3hModelAnchor = prev?.scan3h_model_prob ?? prev?.scan6h_model_prob ?? oldModel;
+  const existingPrev3hModel = prev?.prev_scan3h_model_prob ?? prev?.prev_scan6h_model_prob ?? existing3hModelAnchor;
+
+  const calcPct = (diff: number, base: number | null): number => {
+    if (base == null || Math.abs(diff) < 0.0005) return 0;
+    if (base > 0.001) return Number(((diff / base) * 100).toFixed(1));
+    return Number((diff * 100).toFixed(1));
+  };
+
+  if (scanKind === '10m') {
+    const p10Diff =
+      newYesPrice != null && oldYes != null ? Number((newYesPrice - oldYes).toFixed(4)) : 0;
+    const p10Pct = calcPct(p10Diff, oldYes);
+
+    const ref3hPrice = existing3hPriceAnchor ?? existingPrev3hPrice;
+    const p3hDiff =
+      newYesPrice != null && ref3hPrice != null ? Number((newYesPrice - ref3hPrice).toFixed(4)) : 0;
+    const p3hPct = calcPct(p3hDiff, ref3hPrice);
+
+    const m3hDiff = Number((prev?.model_prob_6h_change ?? 0).toFixed(4));
+    const m10Diff = Number((prev?.model_prob_10m_change ?? m3hDiff).toFixed(4));
+
+    return {
+      prev_scan6h_yes_price: existingPrev3hPrice,
+      scan6h_yes_price: existing3hPriceAnchor,
+      yes_price_6h_change: Math.abs(p3hDiff) >= 0.0005 ? p3hDiff : 0,
+      yes_price_6h_pct_change: Math.abs(p3hDiff) >= 0.0005 ? p3hPct : 0,
+      prev_scan6h_model_prob: existingPrev3hModel,
+      scan6h_model_prob: existing3hModelAnchor,
+      model_prob_6h_change: m3hDiff,
+      model_prob_10m_change: m10Diff,
+      model_prob_change: m3hDiff,
+      prev_10m_yes_price: oldYes,
+      yes_price_10m_change: Math.abs(p10Diff) >= 0.0005 ? p10Diff : 0,
+      yes_price_10m_pct_change: Math.abs(p10Diff) >= 0.0005 ? p10Pct : 0,
+      yes_price_change: Math.abs(p10Diff) >= 0.0005 ? p10Diff : 0,
+    };
+  }
+
+  // scanKind === '3h' (full daily or 3-hourly lite scan)
+  const ref3hPrice = shouldRotateBaseline ? existing3hPriceAnchor : existingPrev3hPrice;
+  const ref3hModel = shouldRotateBaseline ? existing3hModelAnchor : existingPrev3hModel;
+
+  const p3hDiff =
+    newYesPrice != null && ref3hPrice != null ? Number((newYesPrice - ref3hPrice).toFixed(4)) : 0;
+  const p3hPct = calcPct(p3hDiff, ref3hPrice);
+
+  const m3hDiff =
+    newModelProb != null && ref3hModel != null ? Number((newModelProb - ref3hModel).toFixed(4)) : 0;
+
+  const p10Diff =
+    newYesPrice != null && oldYes != null ? Number((newYesPrice - oldYes).toFixed(4)) : p3hDiff;
+  const p10Pct =
+    newYesPrice != null && oldYes != null ? calcPct(p10Diff, oldYes) : p3hPct;
+
+  const m10Diff =
+    newModelProb != null && oldModel != null && Math.abs(newModelProb - oldModel) >= 0.0005
+      ? Number((newModelProb - oldModel).toFixed(4))
+      : m3hDiff;
+
+  return {
+    prev_scan6h_yes_price: ref3hPrice,
+    scan6h_yes_price: newYesPrice,
+    yes_price_6h_change: Math.abs(p3hDiff) >= 0.0005 ? p3hDiff : 0,
+    yes_price_6h_pct_change: Math.abs(p3hDiff) >= 0.0005 ? p3hPct : 0,
+    prev_scan6h_model_prob: ref3hModel,
+    scan6h_model_prob: newModelProb,
+    model_prob_6h_change: Math.abs(m3hDiff) >= 0.0005 ? m3hDiff : 0,
+    model_prob_10m_change: Math.abs(m10Diff) >= 0.0005 ? m10Diff : 0,
+    model_prob_change: Math.abs(m3hDiff) >= 0.0005 ? m3hDiff : 0,
+    prev_10m_yes_price: oldYes ?? ref3hPrice,
+    yes_price_10m_change: Math.abs(p10Diff) >= 0.0005 ? p10Diff : 0,
+    yes_price_10m_pct_change: Math.abs(p10Diff) >= 0.0005 ? p10Pct : 0,
+    yes_price_change: Math.abs(p10Diff) >= 0.0005 ? p10Diff : 0,
+  };
+}
+
 export interface CalibrationBiasEntry {
   bias?: number;
   base_bias_raw?: number;
@@ -372,4 +734,5 @@ export function resolveEffectiveCalibrationBias(entry?: CalibrationBiasEntry | n
   }
   return Number((Number.isFinite(bias) ? bias : 0).toFixed(3));
 }
+
 

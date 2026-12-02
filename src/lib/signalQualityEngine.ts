@@ -158,7 +158,20 @@ export function evaluateDiurnalMetarFeasibility(
   overrideLocalHour?: number | null,
 ): DiurnalFeasibilityResult {
   const obsRaw = market.observed_intraday_temp;
-  if (obsRaw == null || Number.isNaN(Number(obsRaw)) || !bucket.range || bucket.range.length < 2) {
+  const locMeta = LOCATIONS[market.city];
+  const isProxyObs = Boolean(
+    market.observed_intraday_source === 'proxy_metar' ||
+      (locMeta?.resolve_source === 'hko' && market.observed_intraday_source !== 'hko_official'),
+  );
+  const obsDateMismatch = Boolean(market.observed_intraday_date && market.observed_intraday_date !== market.date);
+  if (
+    isProxyObs ||
+    obsDateMismatch ||
+    obsRaw == null ||
+    Number.isNaN(Number(obsRaw)) ||
+    !bucket.range ||
+    bucket.range.length < 2
+  ) {
     return { level: 'NONE', localHour: null, observedTemp: null, requiredGap: null, message: null };
   }
 

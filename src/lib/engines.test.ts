@@ -923,8 +923,278 @@ describe('GitHub Pages Static Mode & Lock Event Regressions', () => {
     const stratHtml = renderStrategyLabPage(dataStore);
     assert.ok(stratHtml.includes('href="simple.html"'), 'Strategy Lab back link must be relative simple.html');
     assert.ok(!stratHtml.includes('href="/"'), 'Strategy Lab must NOT use root-absolute href="/"');
+    assert.ok(simpleHtml.includes('(3h: '), 'Dashboard must label scan deltas as (3h: ...)');
+    assert.ok(!simpleHtml.includes('(6h: '), 'Dashboard must NOT retain stale (6h: ...) labels');
   });
 });
+
+describe('Forensic Fixes: Local-Date METAR, HKO Protection, Batched Open-Meteo, 3h Deltas & Telegram Links', () => {
+  it('filters 36h METAR strictly by city local date, ignores SPECI, and parses RMK T-group tenths', async () => {
+    const { aggregateMetarForLocalDate, parseMetarTenthTempC } = await import('./intradayNowcast');
+
+    assert.equal(parseMetarTenthTempC('METAR KDAL 011953Z 18008KT 10SM CLR 22/11 A2998 RMK AO2 T02220111'), 22.2);
+    assert.equal(parseMetarTenthTempC('METAR LTFM 020950Z 04012KT 9999 SCT030 M02/M05 RMK T10181050'), -1.8);
+
+    // Dallas KDAL: yesterday Dec 1 hit 22.2°C (72°F), today Dec 2 morning is only 15.6°C (60.1°F)
+    const dallasObs = [
+      {
+        icaoId: 'KDAL',
+        temp: 22.2,
+        obsTime: Math.floor(Date.parse('2026-12-01T21:53:00Z') / 1000), // 15:53 CST Dec 1 (YESTERDAY!)
+        rawOb: 'METAR KDAL 012153Z ... RMK T02220080',
+      },
+      {
+        icaoId: 'KDAL',
+        temp: 19.0,
+        obsTime: Math.floor(Date.parse('2026-12-02T10:15:00Z') / 1000), // 04:15 CST Dec 2 — SPECI must be ignored!
+        rawOb: 'SPECI KDAL 021015Z ...',
+        metarType: 'SPECI',
+      },
+      {
+        icaoId: 'KDAL',
+        temp: 15,
+        obsTime: Math.floor(Date.parse('2026-12-02T14:53:00Z') / 1000), // 08:53 CST Dec 2
+        rawOb: 'METAR KDAL 021453Z ... RMK T01560100',
+      },
+    ];
+
+    const summary = aggregateMetarForLocalDate(dallasObs, 'America/Chicago', '2026-12-02');
+    assert.ok(summary != null);
+    assert.equal(summary.maxC, 15.6, 'yesterday 22.2C and SPECI 19.0C must NOT pollute Dec 2 max');
+    assert.equal(summary.latestC, 15.6);
+    assert.equal(summary.count, 1);
+  });
+
+  it('never hard-eliminates Hong Kong buckets from proxy VHHH airport METAR readings', () => {
+    // Reproduces the exact Hong Kong Dec 1 bug: VHHH hit 27°C while HKO resolved at 25°C
+    const hkMarket: MarketRecord = {
+      city: 'hong-kong',
+      city_name: 'Hong Kong',
+      date: '2026-12-01',
+      unit: 'C',
+      status: 'open',
+      market_type: 'max',
+      forecast_mean: 25.4,
+      forecast_mean_shadow: 25.6,
+      sigma: 0.67,
+      observed_intraday_temp: 27.0, // legacy proxy VHHH reading without observed_intraday_source: 'hko_official'
+      full_distribution: [
+        { market_id: 'hk25', range: [25, 25], yes_price: 0.999, model_prob: 0, intraday_eliminated: true },
+        { market_id: 'hk26', range: [26, 26], yes_price: 0.001, model_prob: 0, intraday_eliminated: true },
+        { market_id: 'hk27', range: [27, 27], yes_price: 0.001, model_prob: 0.84, intraday_eliminated: false },
+      ],
+    };
+
+    const enriched = enrichMarketWithSmartGate(hkMarket, null);
+    const b25 = enriched.full_distribution!.find((b) => b.market_id === 'hk25')!;
+    assert.equal(b25.intraday_eliminated, false, 'proxy VHHH reading must NEVER eliminate HKO 25°C bucket');
+    assert.ok((b25.smart_model_prob ?? 0) > 0.25, `expected realistic prob for 25°C, got ${b25.smart_model_prob}`);
+  });
+
+  it('prevents calibration bias double-counting and enforces realistic sigma floor on narrow calibration entries', async () => {
+    const { computeIntradayMetarNowcast } = await import('./intradayNowcast');
+
+    // Dallas: forecastMean 71.7 already includes +1.1°F bias over raw NWP 70.6;
+    // METAR is 70.0 when raw NWP hourly is 68.9 -> expected at station is 68.9 + 1.1 = 70.0 -> anomaly is 0.0!
+    const noDoubleCount = computeIntradayMetarNowcast({
+      forecastMean: 71.7,
+      baseSigma: 1.4,
+      unit: 'F',
+      marketType: 'max',
+      isLocalToday: true,
+      localHourDecimal: 13.0,
+      observedIntradayExtreme: 70.0,
+      observedLatestTemp: 70.0,
+      nwpExpectedCurrentHourTemp: 68.9,
+      appliedCalibrationBias: 1.1,
+      metarObsAgeMinutes: 15,
+    });
+    assert.equal(noDoubleCount.shift, 0, 'station bias already in forecastMean must NOT be double-counted');
+
+    // Stale METAR (> 90 min old) must NOT drive diurnal anomaly shifts
+    const staleObs = computeIntradayMetarNowcast({
+      forecastMean: 71.7,
+      baseSigma: 1.4,
+      unit: 'F',
+      marketType: 'max',
+      isLocalToday: true,
+      localHourDecimal: 14.0,
+      observedIntradayExtreme: 70.0,
+      observedLatestTemp: 74.0,
+      nwpExpectedCurrentHourTemp: 68.0,
+      appliedCalibrationBias: 0,
+      metarObsAgeMinutes: 140,
+    });
+    assert.equal(staleObs.shift, 0, 'stale METAR (> 90 min) must not inject fake diurnal shift');
+
+    // Istanbul narrow sigma (0.596°C) + model spread must be floored >= 0.85°C so neighboring bucket isn't crushed
+    const istMarket: MarketRecord = {
+      city: 'istanbul',
+      date: '2026-12-09',
+      unit: 'C',
+      status: 'open',
+      market_type: 'max',
+      forecast_mean: 7.0,
+      forecast_mean_shadow: 6.8,
+      sigma: 0.596,
+      model_spread: 0.75,
+      model_means_raw: { ecmwf: 6.9, gfs: 8.3, icon: 6.8, gem: 6.8, meteofrance: 8.2 },
+      full_distribution: [
+        { market_id: 'i5', range: [5, 5], yes_price: 0.09 },
+        { market_id: 'i6', range: [6, 6], yes_price: 0.58 },
+        { market_id: 'i7', range: [7, 7], yes_price: 0.32 },
+        { market_id: 'i8', range: [8, 8], yes_price: 0.02 },
+      ],
+    };
+    const enrichedIst = enrichMarketWithSmartGate(istMarket, null);
+    assert.ok((enrichedIst.smart_sigma ?? 0) >= 0.9, `expected floored/spread-aware sigma >= 0.9, got ${enrichedIst.smart_sigma}`);
+  });
+
+  it('parses single batched Open-Meteo multi-model response cleanly with hourly consensus', async () => {
+    const { parseOpenMeteoMultiModelResponse, selectRegionalNwpModels, lookupInterpolatedHourlyTemp } = await import(
+      './intradayNowcast'
+    );
+    const models = selectRegionalNwpModels('istanbul');
+    const parsed = parseOpenMeteoMultiModelResponse(
+      {
+        daily: {
+          time: ['2026-12-02'],
+          temperature_2m_max_ecmwf_ifs025: [6.9],
+          temperature_2m_min_ecmwf_ifs025: [3.6],
+          temperature_2m_max_gfs_seamless: [8.3],
+          temperature_2m_min_gfs_seamless: [5.2],
+          temperature_2m_max_icon_seamless: [6.8],
+          temperature_2m_min_icon_seamless: [4.2],
+          temperature_2m_max_gem_seamless: [6.8],
+          temperature_2m_min_gem_seamless: [4.4],
+          temperature_2m_max_meteofrance_seamless: [8.2],
+          temperature_2m_min_meteofrance_seamless: [5.0],
+        },
+        hourly: {
+          time: ['2026-12-02T12:00', '2026-12-02T13:00'],
+          temperature_2m_ecmwf_ifs025: [5.0, 6.0],
+          temperature_2m_gfs_seamless: [6.0, 7.0],
+          temperature_2m_icon_seamless: [5.2, 6.2],
+          temperature_2m_gem_seamless: [5.4, 6.4],
+          temperature_2m_meteofrance_seamless: [5.8, 6.8],
+        },
+      },
+      models,
+      ['2026-12-02'],
+      'istanbul',
+    );
+
+    assert.equal(Object.keys(parsed.daily['2026-12-02'].max).length, 5);
+    assert.equal(parsed.daily['2026-12-02'].max.gfs, 8.3);
+    assert.equal(parsed.daily['2026-12-02'].max.meteofrance, 8.2);
+    assert.equal(parsed.hourlyByDate['2026-12-02']['2026-12-02T12'], 5.4);
+    assert.equal(lookupInterpolatedHourlyTemp(parsed.hourlyByDate['2026-12-02'], '2026-12-02', 12.5), 5.9);
+  });
+
+  it('tracks 3h and 10m deltas reliably across 10m refreshes and back-to-back 3h scans', async () => {
+    const { computeScanDeltas } = await import('./intradayNowcast');
+
+    // 1. Initial 3h scan at 0.45 market / 0.30 model
+    const t0 = computeScanDeltas({
+      scanKind: '3h',
+      shouldRotateBaseline: true,
+      newYesPrice: 0.45,
+      newModelProb: 0.3,
+      prev: null,
+    });
+    assert.equal(t0.scan6h_yes_price, 0.45);
+    assert.equal(t0.yes_price_6h_change, 0);
+
+    // 2. 10m price refresh moves market from 0.45 -> 0.57 (+12% both 10m and 3h!)
+    const t10m = computeScanDeltas({
+      scanKind: '10m',
+      shouldRotateBaseline: false,
+      newYesPrice: 0.57,
+      newModelProb: 0.3,
+      prev: { ...t0, yes_price: 0.45, model_prob: 0.3 },
+    });
+    assert.equal(t10m.yes_price_10m_change, 0.12);
+    assert.equal(t10m.yes_price_6h_change, 0.12, '10m refresh MUST update 3h price change relative to 3h anchor');
+    assert.equal(t10m.scan6h_yes_price, 0.45, '10m refresh must preserve 3h anchor');
+
+    // 3. Next 3h scan (after 3h elapsed, shouldRotateBaseline=true): market is 0.61, model shifted 0.30 -> 0.42
+    const t3h = computeScanDeltas({
+      scanKind: '3h',
+      shouldRotateBaseline: true,
+      newYesPrice: 0.61,
+      newModelProb: 0.42,
+      prev: { ...t10m, yes_price: 0.57, model_prob: 0.3 },
+    });
+    assert.equal(t3h.yes_price_6h_change, 0.16, '3h price change must measure 0.61 - 0.45 (not 0.61 - 0.57!)');
+    assert.equal(t3h.yes_price_10m_change, 0.04, '10m change measures 0.61 - 0.57');
+    assert.equal(t3h.model_prob_6h_change, 0.12, '3h model delta must capture +12%');
+
+    // 4. Retry / back-to-back 3h scan 10 minutes later (shouldRotateBaseline=false) MUST NOT wipe 3h deltas to 0!
+    const tRetry = computeScanDeltas({
+      scanKind: '3h',
+      shouldRotateBaseline: false,
+      newYesPrice: 0.61,
+      newModelProb: 0.42,
+      prev: { ...t3h, yes_price: 0.61, model_prob: 0.42 },
+    });
+    assert.equal(tRetry.yes_price_6h_change, 0.16, 'back-to-back retry must NOT zero out 3h price delta');
+    assert.equal(tRetry.model_prob_6h_change, 0.12, 'back-to-back retry must NOT zero out 3h model delta');
+  });
+
+  it('formats Telegram lock monitoring messages with clickable city links and concise contextual notes', async () => {
+    const { buildLockMonitorTelegramMessage } = await import('./telegramFormatter');
+
+    const msg = buildLockMonitorTelegramMessage({
+      now: new Date('2026-12-02T10:00:00Z'),
+      activeItems: [
+        {
+          city: 'istanbul',
+          date: '2026-12-02',
+          marketType: 'max',
+          side: 'YES',
+          bucketLabel: '6°C',
+          unitSym: '°C',
+          entryPrice: 0.4,
+          currentPrice: 0.58,
+          pct: 45,
+          pctInt: 45,
+          modelFairPrice: 0.52,
+          forecastMean: 6.4,
+          observedIntradayTemp: 5.0,
+          ratchetFloorPrice: 0.46,
+          ratchetPeakPrice: 0.6,
+        },
+      ],
+      closedItems: [
+        {
+          city: 'hong-kong',
+          date: '2026-12-01',
+          marketType: 'max',
+          side: 'YES',
+          bucketLabel: '25°C',
+          entryPrice: 0.42,
+          exitPrice: 1.0,
+          pct: 138.1,
+          reasonTag: 'تسویه بازار',
+          icon: '🏁',
+        },
+      ],
+    });
+
+    assert.ok(
+      msg.includes('<a href="https://polymarket.com/event/highest-temperature-in-istanbul-on-december-2-2026">Istanbul</a>'),
+      'Active city name MUST be a clickable Polymarket link',
+    );
+    assert.ok(
+      msg.includes('<a href="https://polymarket.com/event/highest-temperature-in-hong-kong-on-december-1-2026">Hong Kong</a>'),
+      'Closed city name MUST be a clickable Polymarket link',
+    );
+    assert.ok(msg.includes('سپر قفل سود پلکانی فعال است'), 'Must include concise Profit Ratchet note when active');
+    assert.ok(msg.includes('پیشنهاد سیو سود'), 'Must include smart fair-value profit-taking note');
+    assert.ok(msg.includes('پیش‌بینی مدل: 6.4°C | ثبت‌شدهٔ امروز تا این لحظه: 5.0°C'), 'Must include forecast & METAR context');
+  });
+});
+
 
 
 

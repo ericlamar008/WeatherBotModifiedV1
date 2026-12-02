@@ -19,7 +19,12 @@ import {
 import { calcCentConsistentPct, RESOLVED_LIKE_STATUSES, toCents } from '../lib/calibrationEngine';
 import { fetchLiveOrderbookL2 } from '../lib/clobOrderbookService';
 import { dataStore, type LockRecord } from '../lib/dataStore';
-import { formatIranDateTime, getCityName } from '../lib/locations';
+import { getCityName } from '../lib/locations';
+import {
+  buildLockMonitorTelegramMessage,
+  type ActiveLockTelegramItem,
+  type ClosedLockTelegramItem,
+} from '../lib/telegramFormatter';
 
 const ROOT_DIR = process.cwd();
 const DATA_DIR = path.join(ROOT_DIR, 'data');
@@ -54,8 +59,8 @@ async function main(): Promise<void> {
   const nowMs = now.getTime();
 
   const openLocks = locks.filter((l) => l.status === 'open');
-  const statusLines: string[] = [];
-  const closedEvents: string[] = [];
+  const activeItems: ActiveLockTelegramItem[] = [];
+  const closedItems: ClosedLockTelegramItem[] = [];
 
   for (const lock of openLocks) {
     const isMin = lock.market_type === 'min';
@@ -64,20 +69,20 @@ async function main(): Promise<void> {
     const bucket = mkt?.full_distribution?.find((b) => String(b.market_id) === String(lock.market_id)) || null;
     const cityName = getCityName(lock.city);
     const label = dataStore.findBucketLabel(mkt, lock.market_id);
+    const unitSym = mkt?.unit === 'F' ? '°F' : mkt?.unit === 'C' ? '°C' : '';
+    const side: 'YES' | 'NO' = lock.side === 'NO' ? 'NO' : 'YES';
 
     const tokenId = String(
-      lock.token_id ||
-        (lock.side === 'NO' ? bucket?.no_token_id : bucket?.yes_token_id) ||
-        '',
+      lock.token_id || (side === 'NO' ? bucket?.no_token_id : bucket?.yes_token_id) || '',
     ).trim();
 
     const fallbackYes = bucket?.yes_price ?? lock.last_price ?? lock.entry_price;
-    const fallbackSidePrice = lock.side === 'NO' ? Number((1 - fallbackYes).toFixed(4)) : fallbackYes;
+    const fallbackSidePrice = side === 'NO' ? Number((1 - fallbackYes).toFixed(4)) : fallbackYes;
 
     const ob = tokenId
       ? await fetchLiveOrderbookL2(tokenId, {
-          bestBid: lock.side === 'YES' ? (bucket?.best_bid ?? null) : null,
-          bestAsk: lock.side === 'YES' ? (bucket?.best_ask ?? null) : null,
+          bestBid: side === 'YES' ? (bucket?.best_bid ?? null) : null,
+          bestAsk: side === 'YES' ? (bucket?.best_ask ?? null) : null,
           yesPrice: fallbackSidePrice,
         })
       : {
@@ -99,8 +104,10 @@ async function main(): Promise<void> {
     const midPrice = ob.midPrice ?? bestBid;
 
     const rawMp = bucket?.smart_model_prob ?? bucket?.model_prob ?? null;
-    const modelFairPrice = rawMp != null ? (lock.side === 'NO' ? 1 - Number(rawMp) : Number(rawMp)) : null;
+    const modelFairPrice = rawMp != null ? (side === 'NO' ? 1 - Number(rawMp) : Number(rawMp)) : null;
     const intradayEliminated = Boolean(bucket?.intraday_eliminated);
+    const forecastMean = mkt?.smart_forecast_mean ?? mkt?.forecast_mean ?? null;
+    const observedIntradayTemp = mkt?.observed_intraday_temp ?? null;
 
     // If underlying market already resolved, settle lock cleanly
     if (mkt?.status && RESOLVED_LIKE_STATUSES.has(mkt.status)) {
@@ -116,9 +123,18 @@ async function main(): Promise<void> {
       lock.closed_at = nowIso;
       lock.last_checked_at = nowIso;
       lock.actual_temp = mkt.actual_temp ?? lock.actual_temp ?? null;
-      closedEvents.push(
-        `🏁 تسویه بازار: <b>${cityName}</b> (${lock.date}) ${label} → ${toCents(lock.entry_price) ?? '-'}¢ ← ${toCents(settlePrice) ?? '-'}¢ (${pct != null ? `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%` : '-'})`,
-      );
+      closedItems.push({
+        city: lock.city,
+        date: lock.date,
+        marketType: mtype,
+        side,
+        bucketLabel: label,
+        entryPrice: lock.entry_price,
+        exitPrice: settlePrice,
+        pct: pct ?? 0,
+        reasonTag: 'تسویه بازار',
+        icon: '🏁',
+      });
       continue;
     }
 
@@ -129,7 +145,7 @@ async function main(): Promise<void> {
       date: lock.date,
       marketId: String(lock.market_id),
       tokenId: tokenId || String(lock.market_id),
-      side: lock.side || 'YES',
+      side,
       marketType: mtype,
       bucketLabel: label,
       entryPrice: lock.entry_price,
@@ -196,7 +212,18 @@ async function main(): Promise<void> {
         lock.closed_at = nowIso;
         lock.close_reason = 'entry_metar_cancelled';
         lock.latched_exit_reason = TriggerReason.ENTRY_METAR_CANCELLED;
-        closedEvents.push(`🌡️ لغو سفارش شرطی (METAR): <b>${cityName}</b> (${lock.date}) ${label}`);
+        closedItems.push({
+          city: lock.city,
+          date: lock.date,
+          marketType: mtype,
+          side,
+          bucketLabel: label,
+          entryPrice: lock.entry_price,
+          exitPrice: null,
+          pct: null,
+          reasonTag: 'لغو سفارش شرطی (METAR)',
+          icon: '🌡️',
+        });
         continue;
       }
       if (entryDec.action === 'FILL_ENTRY' && entryDec.fillPrice != null) {
@@ -205,18 +232,46 @@ async function main(): Promise<void> {
         lock.filled_shares = lock.quantity_shares ?? null;
         lock.peak_bid = Number(bestBid.toFixed(4));
         lock.last_pct = 0;
-        statusLines.push(
-          `✅ <b>${cityName}</b> (${lock.date}) ${label}: خرید شرطی در ${toCents(lock.entry_price)}¢ انجام شد`,
-        );
+        activeItems.push({
+          city: lock.city,
+          date: lock.date,
+          marketType: mtype,
+          side,
+          bucketLabel: label,
+          unitSym,
+          entryPrice: lock.entry_price,
+          currentPrice: bestBid,
+          pct: 0,
+          pctInt: 0,
+          justFilledEntry: true,
+          modelFairPrice,
+          forecastMean,
+          observedIntradayTemp,
+        });
         continue;
       }
-      statusLines.push(
-        `⏳ <b>${cityName}</b> (${lock.date}) ${label}: منتظر خرید شرطی ≤${toCents(lock.limit_buy_price ?? lock.entry_price)}¢ (فعلی Ask: ${toCents(bestAsk)}¢)`,
-      );
+      activeItems.push({
+        city: lock.city,
+        date: lock.date,
+        marketType: mtype,
+        side,
+        bucketLabel: label,
+        unitSym,
+        entryPrice: lock.entry_price,
+        currentPrice: bestAsk,
+        pct: 0,
+        pctInt: 0,
+        isPendingEntry: true,
+        pendingLimitPrice: lock.limit_buy_price ?? lock.entry_price,
+        currentAskPrice: bestAsk,
+        modelFairPrice,
+        forecastMean,
+        observedIntradayTemp,
+      });
       continue;
     }
 
-    const { pct } = calcCentConsistentPct(lock.entry_price, bestBid);
+    const { pct, pctInt } = calcCentConsistentPct(lock.entry_price, bestBid);
     lock.last_pct = pct ?? 0;
 
     const decision = evaluateTrigger(pos, rules, snapshot, SystemHealth.HEALTHY, nowMs);
@@ -235,9 +290,18 @@ async function main(): Promise<void> {
       lock.last_pct = exitCalc.pct ?? 0;
       lock.closed_at = nowIso;
       lock.latched_exit_reason = decision.reason ?? null;
-      closedEvents.push(
-        `⚡ خروج خودکار (${decision.reason}): <b>${cityName}</b> (${lock.date}) ${label} | ${toCents(lock.entry_price)}¢ → ${toCents(fillPrice)}¢ (${exitCalc.pct != null ? `${exitCalc.pct >= 0 ? '+' : ''}${exitCalc.pct.toFixed(1)}%` : '-'})`,
-      );
+      closedItems.push({
+        city: lock.city,
+        date: lock.date,
+        marketType: mtype,
+        side,
+        bucketLabel: label,
+        entryPrice: lock.entry_price,
+        exitPrice: fillPrice,
+        pct: exitCalc.pct ?? 0,
+        reasonTag: `خروج خودکار (${decision.reason})`,
+        icon: '⚡',
+      });
       continue;
     }
 
@@ -252,36 +316,48 @@ async function main(): Promise<void> {
           )
         : { floorPrice: null, stageLabel: null };
 
-    const ratchetTag =
-      ratchet.floorPrice != null
-        ? ` | 🔒 کف قفل سود: ${(ratchet.floorPrice * 100).toFixed(1)}¢`
-        : '';
-    const icon = (pct ?? 0) > 0 ? '🟢' : (pct ?? 0) < 0 ? '🔴' : '⚪';
-    statusLines.push(
-      `${icon} <b>${cityName}</b> (${lock.date}) ${label}: ${toCents(lock.entry_price)}¢ → ${toCents(bestBid)}¢ (${pct != null ? `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%` : '0%'})${ratchetTag}`,
-    );
+    let whipsawGuardNote: string | null = null;
+    if (rules.slBreachCount > 0 && rules.slEnabled && rules.slPrice != null && bestBid <= rules.slPrice) {
+      const fairC = modelFairPrice != null ? toCents(modelFairPrice) : null;
+      const reqTicks = Math.max(1, rules.slConfirmTicks);
+      whipsawGuardNote =
+        fairC != null
+          ? `🛡️ محافظ ضد نوسان کاذب (برخورد ${rules.slBreachCount}/${reqTicks}): ارزش مدل (${fairC}¢) همچنان قوی است — جلوگیری از فروش هیجانی`
+          : `🛡️ محافظ تایید دومرحله‌ای استاپ (برخورد ${rules.slBreachCount}/${reqTicks}) — انتظار برای تایید در اسکن بعدی`;
+    }
+
+    activeItems.push({
+      city: lock.city,
+      date: lock.date,
+      marketType: mtype,
+      side,
+      bucketLabel: label,
+      unitSym,
+      entryPrice: lock.entry_price,
+      currentPrice: bestBid,
+      pct: pct ?? 0,
+      pctInt: pctInt ?? 0,
+      modelFairPrice,
+      intradayEliminated,
+      forecastMean,
+      observedIntradayTemp,
+      ratchetFloorPrice: ratchet.floorPrice,
+      ratchetPeakPrice: rules.peakBid,
+      whipsawGuardNote,
+    });
   }
 
   fs.writeFileSync(LOCKS_FILE, JSON.stringify(locks as LockRecord[], null, 2), 'utf-8');
   dataStore.reload();
   fs.writeFileSync(HISTORY_CSV, dataStore.buildHistoryCsv(), 'utf-8');
 
-  const iranNow = formatIranDateTime(now);
-  const bodyParts: string[] = [`📊 <b>وضعیت قفل‌ها</b> — ${iranNow} (ایران)`];
-  if (closedEvents.length > 0) {
-    bodyParts.push('', '🔔 <b>خروج‌های انجام‌شده در این اسکن:</b>', ...closedEvents);
-  }
-  if (statusLines.length > 0) {
-    bodyParts.push('', `🔓 <b>پوزیشن‌های فعال (${statusLines.length}):</b>`, ...statusLines);
-  } else if (closedEvents.length === 0) {
-    bodyParts.push('', 'هیچ قفل باز فعالی وجود ندارد.');
-  }
-
-  fs.writeFileSync(STATUS_TXT, bodyParts.join('\n'), 'utf-8');
-  console.log(`[monitorLocks] Checked ${openLocks.length} open locks; closed ${closedEvents.length}.`);
+  const msg = buildLockMonitorTelegramMessage({ now, activeItems, closedItems });
+  fs.writeFileSync(STATUS_TXT, msg, 'utf-8');
+  console.log(`[monitorLocks] Checked ${openLocks.length} open locks; closed ${closedItems.length}.`);
 }
 
 main().catch((err) => {
   console.error('[monitorLocks] Fatal error:', err);
   process.exit(1);
 });
+

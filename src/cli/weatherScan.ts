@@ -16,11 +16,16 @@ import {
   type MarketRecord,
 } from '../lib/calibrationEngine';
 import {
+  aggregateMetarForLocalDate,
   computeRobustConsensus,
+  computeScanDeltas,
   getLocalDateAndHour,
   getMetarIcaoStation,
+  lookupInterpolatedHourlyTemp,
+  parseOpenMeteoMultiModelResponse,
   resolveEffectiveCalibrationBias,
   selectRegionalNwpModels,
+  type RawMetarObservation,
 } from '../lib/intradayNowcast';
 import { fetchLiveOrderbookL2 } from '../lib/clobOrderbookService';
 
@@ -35,7 +40,9 @@ const GAMMA_EVENTS_URL = 'https://gamma-api.polymarket.com/events';
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const OPEN_METEO_ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 const METAR_API_URL = 'https://aviationweather.gov/api/data/metar';
-const REQUEST_TIMEOUT_MS = 10_000;
+const HKO_RHRREAD_URL = 'https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=en';
+const REQUEST_TIMEOUT_MS = 12_000;
+const BASELINE_3H_MIN_ELAPSED_MS = 105 * 60 * 1000; // 1h45m guard so retries/back-to-back scans never wipe 3h deltas
 
 interface GammaMarket {
   id?: string | number;
@@ -80,24 +87,43 @@ type CalibrationMap = Record<
   }
 >;
 
-async function fetchJson<T>(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch(url, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'WeatherBet-Bot/3.0',
-      },
-      signal: controller.signal,
-    });
-    if (!resp.ok) return null;
-    return (await resp.json()) as T;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchJson<T>(url: string, timeoutMs = REQUEST_TIMEOUT_MS, maxRetries = 2): Promise<T | null> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'WeatherBet-Bot/3.1',
+        },
+        signal: controller.signal,
+      });
+      if (resp.status === 429 || resp.status >= 500) {
+        clearTimeout(timer);
+        if (attempt < maxRetries) {
+          await sleep(800 * Math.pow(2, attempt));
+          continue;
+        }
+        return null;
+      }
+      if (!resp.ok) return null;
+      return (await resp.json()) as T;
+    } catch {
+      if (attempt < maxRetries) {
+        await sleep(500 * (attempt + 1));
+        continue;
+      }
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return null;
 }
 
 function parseJsonStringArray(val: unknown): string[] {
@@ -189,8 +215,8 @@ function computeBucketProbability(
 
 interface MultiModelForecastResult {
   daily: Record<string, { max: Record<string, number>; min: Record<string, number> }>;
-  /** Consensus hourly temperature expected per "YYYY-MM-DDTHH" local timestamp */
-  hourlyConsensus: Record<string, number>;
+  /** Keyed by local date YYYY-MM-DD -> ("YYYY-MM-DDTHH" -> median NWP hourly temp) */
+  hourlyByDate: Record<string, Record<string, number>>;
 }
 
 async function fetchMultiModelForecast(
@@ -199,104 +225,113 @@ async function fetchMultiModelForecast(
 ): Promise<MultiModelForecastResult> {
   const unitParam = loc.unit === 'F' ? 'fahrenheit' : 'celsius';
   const models = selectRegionalNwpModels(loc.slug);
-
-  const daily: Record<string, { max: Record<string, number>; min: Record<string, number> }> = {};
-  for (const d of dates) daily[d] = { max: {}, min: {} };
-
-  const hourlyBuckets: Record<string, number[]> = {};
   const start = dates[0];
   const end = dates[dates.length - 1];
 
-  await Promise.all(
-    models.map(async ({ key, apiModel }) => {
-      const url =
+  // Single batched Open-Meteo multi-model call per city (5x fewer requests -> avoids HTTP 429 dropouts)
+  const modelList = models.map((m) => m.apiModel).join(',');
+  const batchUrl =
+    `${OPEN_METEO_FORECAST_URL}?latitude=${loc.lat}&longitude=${loc.lon}` +
+    `&daily=temperature_2m_max,temperature_2m_min&hourly=temperature_2m&models=${encodeURIComponent(modelList)}` +
+    `&temperature_unit=${unitParam}&timezone=${encodeURIComponent(loc.tz)}` +
+    `&start_date=${start}&end_date=${end}`;
+
+  const batchData = await fetchJson<{
+    daily?: Record<string, unknown>;
+    hourly?: Record<string, unknown>;
+  }>(batchUrl, 14_000, 3);
+
+  const parsed = parseOpenMeteoMultiModelResponse(batchData, models, dates, loc.slug);
+
+  // Fallback: if batch call returned < 2 models for the first date (e.g., partial provider outage),
+  // fetch missing models sequentially with polite spacing.
+  const firstDateModels = Object.keys(parsed.daily[dates[0]]?.max || {});
+  if (firstDateModels.length < Math.min(2, models.length)) {
+    for (const spec of models) {
+      if (firstDateModels.includes(spec.key)) continue;
+      const singleUrl =
         `${OPEN_METEO_FORECAST_URL}?latitude=${loc.lat}&longitude=${loc.lon}` +
-        `&daily=temperature_2m_max,temperature_2m_min&hourly=temperature_2m&models=${apiModel}` +
+        `&daily=temperature_2m_max,temperature_2m_min&hourly=temperature_2m&models=${spec.apiModel}` +
         `&temperature_unit=${unitParam}&timezone=${encodeURIComponent(loc.tz)}` +
         `&start_date=${start}&end_date=${end}`;
-      const data = await fetchJson<{
-        daily?: {
-          time?: string[];
-          temperature_2m_max?: Array<number | null>;
-          temperature_2m_min?: Array<number | null>;
-        };
-        hourly?: {
-          time?: string[];
-          temperature_2m?: Array<number | null>;
-        };
-      }>(url);
-      const times = data?.daily?.time || [];
-      const maxArr = data?.daily?.temperature_2m_max || [];
-      const minArr = data?.daily?.temperature_2m_min || [];
-      for (let i = 0; i < times.length; i++) {
-        const dt = times[i];
-        if (!daily[dt]) continue;
-        if (maxArr[i] != null && Number.isFinite(Number(maxArr[i]))) {
-          daily[dt].max[key] = Number(Number(maxArr[i]).toFixed(2));
-        }
-        if (minArr[i] != null && Number.isFinite(Number(minArr[i]))) {
-          daily[dt].min[key] = Number(Number(minArr[i]).toFixed(2));
+      const singleData = await fetchJson<{
+        daily?: Record<string, unknown>;
+        hourly?: Record<string, unknown>;
+      }>(singleUrl, 12_000, 2);
+      const singleParsed = parseOpenMeteoMultiModelResponse(singleData, [spec], dates, loc.slug);
+      for (const dt of dates) {
+        Object.assign(parsed.daily[dt].max, singleParsed.daily[dt]?.max || {});
+        Object.assign(parsed.daily[dt].min, singleParsed.daily[dt]?.min || {});
+        if (singleParsed.hourlyByDate[dt] && Object.keys(parsed.hourlyByDate[dt] || {}).length === 0) {
+          parsed.hourlyByDate[dt] = singleParsed.hourlyByDate[dt];
         }
       }
-
-      // Collect today's hourly curve (skip GEM for GEM_PRUNED_CITIES to avoid hourly warm skew)
-      const hTimes = data?.hourly?.time || [];
-      const hTemps = data?.hourly?.temperature_2m || [];
-      const localTodayKey = dates[0];
-      for (let i = 0; i < hTimes.length; i++) {
-        const ts = hTimes[i];
-        if (!ts || !ts.startsWith(localTodayKey)) continue;
-        if (hTemps[i] == null || !Number.isFinite(Number(hTemps[i]))) continue;
-        const hourKey = ts.slice(0, 13); // "YYYY-MM-DDTHH"
-        if (!hourlyBuckets[hourKey]) hourlyBuckets[hourKey] = [];
-        hourlyBuckets[hourKey].push(Number(hTemps[i]));
-      }
-    }),
-  );
-
-  const hourlyConsensus: Record<string, number> = {};
-  for (const [hk, vals] of Object.entries(hourlyBuckets)) {
-    if (vals.length === 0) continue;
-    const sorted = [...vals].sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-    const med = sorted.length % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
-    hourlyConsensus[hk] = Number(med.toFixed(2));
+      await sleep(150);
+    }
   }
 
-  return { daily, hourlyConsensus };
+  return parsed;
 }
 
-async function fetchMetarExtremes(
-  stations: string[],
-): Promise<Map<string, { maxC: number; minC: number; latestC: number; latestObsTime: number }>> {
-  const result = new Map<string, { maxC: number; minC: number; latestC: number; latestObsTime: number }>();
+/**
+ * Fetches raw METAR observations for the past 36 hours grouped by ICAO station.
+ * Filtering by each city's local calendar date happens per-city via `aggregateMetarForLocalDate`
+ * so yesterday's high/low NEVER leaks into today's `observed_intraday_temp`.
+ */
+async function fetchRawMetarByStation(stations: string[]): Promise<Map<string, RawMetarObservation[]>> {
+  const result = new Map<string, RawMetarObservation[]>();
   const validIds = [
     ...new Set(stations.map((s) => getMetarIcaoStation(s)).filter((s): s is string => Boolean(s))),
   ];
   if (validIds.length === 0) return result;
 
-  const url = `${METAR_API_URL}?ids=${encodeURIComponent(validIds.join(','))}&format=json&hours=24`;
-  const data = await fetchJson<Array<{ icaoId?: string; temp?: number | null; obsTime?: number }>>(url, 12_000);
+  const url = `${METAR_API_URL}?ids=${encodeURIComponent(validIds.join(','))}&format=json&hours=36`;
+  const data = await fetchJson<RawMetarObservation[]>(url, 14_000, 2);
   if (!Array.isArray(data)) return result;
 
   for (const obs of data) {
     const icao = String(obs.icaoId || '').toUpperCase();
-    if (!icao || obs.temp == null || !Number.isFinite(Number(obs.temp))) continue;
-    const tC = Number(obs.temp);
-    const obsTs = Number(obs.obsTime ?? 0);
-    const prev = result.get(icao);
-    if (!prev) {
-      result.set(icao, { maxC: tC, minC: tC, latestC: tC, latestObsTime: obsTs });
-    } else {
-      prev.maxC = Math.max(prev.maxC, tC);
-      prev.minC = Math.min(prev.minC, tC);
-      if (obsTs >= prev.latestObsTime) {
-        prev.latestC = tC;
-        prev.latestObsTime = obsTs;
-      }
-    }
+    if (!icao) continue;
+    const arr = result.get(icao);
+    if (arr) arr.push(obs);
+    else result.set(icao, [obs]);
   }
   return result;
+}
+
+interface HkoOfficialReading {
+  tempC: number;
+  obsIso: string;
+  localDate: string;
+}
+
+/**
+ * Fetches official real-time temperature at Hong Kong Observatory headquarters (the exact Polymarket
+ * resolution station for Hong Kong, avoiding Chek Lap Kok airport VHHH's 1-2°C warm bias).
+ */
+async function fetchOfficialHkoReading(): Promise<HkoOfficialReading | null> {
+  const data = await fetchJson<{
+    temperature?: {
+      recordTime?: string;
+      data?: Array<{ place?: string; value?: number; unit?: string }>;
+    };
+  }>(HKO_RHRREAD_URL, 10_000, 2);
+
+  const entry = data?.temperature?.data?.find(
+    (x) => String(x.place || '').trim().toLowerCase() === 'hong kong observatory',
+  );
+  if (!entry || entry.value == null || !Number.isFinite(Number(entry.value))) return null;
+
+  const recordTime = data?.temperature?.recordTime || new Date().toISOString();
+  const parsedDate = new Date(recordTime);
+  const obsDateObj = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+  const { localDate } = getLocalDateAndHour('Asia/Hong_Kong', obsDateObj);
+
+  return {
+    tempC: Number(Number(entry.value).toFixed(1)),
+    obsIso: obsDateObj.toISOString(),
+    localDate,
+  };
 }
 
 function cToUnit(tempC: number, unit: 'C' | 'F'): number {
@@ -318,11 +353,130 @@ function getLocalDateStr(tz: string, now: Date): string {
   }
 }
 
-async function runInBatches<T>(items: T[], batchSize: number, fn: (item: T) => Promise<void>): Promise<void> {
+async function runInBatches<T>(
+  items: T[],
+  batchSize: number,
+  fn: (item: T) => Promise<void>,
+  delayMs = 0,
+): Promise<void> {
   for (let i = 0; i < items.length; i += batchSize) {
     const chunk = items.slice(i, i + batchSize);
     await Promise.all(chunk.map((item) => fn(item).catch(() => undefined)));
+    if (delayMs > 0 && i + batchSize < items.length) {
+      await sleep(delayMs);
+    }
   }
+}
+
+function resolveStationIntradayObservation(params: {
+  loc: CityLocation;
+  dateStr: string;
+  localToday: string;
+  isMin: boolean;
+  existing: MarketRecord | null;
+  rawMetarMap: Map<string, RawMetarObservation[]>;
+  hkoReading: HkoOfficialReading | null;
+}): {
+  observedIntraday: number | null;
+  observedDate: string | null;
+  observedSource: 'metar' | 'hko_official' | 'proxy_metar' | null;
+  metarLatest: number | null;
+  metarObsTime: string | null;
+  canHardEliminate: boolean;
+} {
+  const { loc, dateStr, localToday, isMin, existing, rawMetarMap, hkoReading } = params;
+
+  if (dateStr !== localToday) {
+    // Only keep an existing intraday temp if it explicitly matches this market date and is not a proxy reading
+    const prevValidDate = existing?.observed_intraday_date === dateStr;
+    const prevSource = existing?.observed_intraday_source ?? null;
+    const isProxy = loc.resolve_source === 'hko' && prevSource !== 'hko_official';
+    return {
+      observedIntraday: prevValidDate && !isProxy ? (existing?.observed_intraday_temp ?? null) : null,
+      observedDate: prevValidDate ? dateStr : null,
+      observedSource: prevValidDate ? prevSource : null,
+      metarLatest: prevValidDate ? (existing?.metar_latest_temp ?? null) : null,
+      metarObsTime: prevValidDate ? (existing?.metar_obs_time ?? null) : null,
+      canHardEliminate: Boolean(prevValidDate && !isProxy && existing?.observed_intraday_temp != null),
+    };
+  }
+
+  // Official Hong Kong Observatory headquarters reading (exact Polymarket resolution source)
+  if (loc.resolve_source === 'hko') {
+    const prevSameDayOfficial =
+      existing?.observed_intraday_source === 'hko_official' &&
+      existing?.observed_intraday_date === localToday &&
+      existing?.observed_intraday_temp != null
+        ? Number(existing.observed_intraday_temp)
+        : null;
+
+    if (hkoReading && hkoReading.localDate === localToday) {
+      const hkoVal = cToUnit(hkoReading.tempC, loc.unit);
+      const runningExtreme =
+        prevSameDayOfficial != null
+          ? isMin
+            ? Math.min(prevSameDayOfficial, hkoVal)
+            : Math.max(prevSameDayOfficial, hkoVal)
+          : hkoVal;
+      return {
+        observedIntraday: runningExtreme,
+        observedDate: localToday,
+        observedSource: 'hko_official',
+        metarLatest: hkoVal,
+        metarObsTime: hkoReading.obsIso,
+        canHardEliminate: true,
+      };
+    }
+
+    if (prevSameDayOfficial != null) {
+      return {
+        observedIntraday: prevSameDayOfficial,
+        observedDate: localToday,
+        observedSource: 'hko_official',
+        metarLatest: existing?.metar_latest_temp ?? prevSameDayOfficial,
+        metarObsTime: existing?.metar_obs_time ?? null,
+        canHardEliminate: true,
+      };
+    }
+
+    // Never use VHHH airport METAR to hard-eliminate Hong Kong HKO buckets!
+    return {
+      observedIntraday: null,
+      observedDate: null,
+      observedSource: null,
+      metarLatest: null,
+      metarObsTime: null,
+      canHardEliminate: false,
+    };
+  }
+
+  // Standard airport METAR stations: strictly filter to `localToday` in `loc.tz` and exclude SPECI
+  const icaoKey = getMetarIcaoStation(loc.station);
+  const rawObs = icaoKey ? rawMetarMap.get(icaoKey) || [] : [];
+  const summary = aggregateMetarForLocalDate(rawObs, loc.tz, localToday);
+  if (summary) {
+    const extreme = cToUnit(isMin ? summary.minC : summary.maxC, loc.unit);
+    const latest = cToUnit(summary.latestC, loc.unit);
+    return {
+      observedIntraday: extreme,
+      observedDate: localToday,
+      observedSource: 'metar',
+      metarLatest: latest,
+      metarObsTime: summary.latestObsIso,
+      canHardEliminate: true,
+    };
+  }
+
+  const prevSameDay =
+    existing?.observed_intraday_date === localToday && existing?.observed_intraday_temp != null;
+  return {
+    observedIntraday: prevSameDay ? Number(existing!.observed_intraday_temp) : null,
+    observedDate: prevSameDay ? localToday : null,
+    observedSource: prevSameDay ? (existing?.observed_intraday_source ?? 'metar') : null,
+    metarLatest: prevSameDay ? (existing?.metar_latest_temp ?? null) : null,
+    metarObsTime: prevSameDay ? (existing?.metar_obs_time ?? null) : null,
+    canHardEliminate: Boolean(prevSameDay),
+  };
 }
 
 async function scanCityMarkets(
@@ -330,18 +484,19 @@ async function scanCityMarkets(
   dates: string[],
   mode: 'lite' | 'once',
   calibration: CalibrationMap,
-  metarMap: Map<string, { maxC: number; minC: number; latestC: number; latestObsTime: number }>,
+  rawMetarMap: Map<string, RawMetarObservation[]>,
+  hkoReading: HkoOfficialReading | null,
   now: Date,
 ): Promise<number> {
-  const { daily: forecasts, hourlyConsensus } = await fetchMultiModelForecast(loc, dates);
-  const { localDate: localToday, localHourDecimal } = getLocalDateAndHour(loc.tz, now);
-  const icaoKey = getMetarIcaoStation(loc.station);
-  const metar = icaoKey ? metarMap.get(icaoKey) || null : null;
-  const currentHourKey = `${localToday}T${String(Math.floor(localHourDecimal)).padStart(2, '0')}`;
-  const nwpExpectedHourTemp = hourlyConsensus[currentHourKey] ?? null;
+  const { localDate: localToday } = getLocalDateAndHour(loc.tz, now);
+  // Ensure the city's localToday is included in Open-Meteo start/end dates (handles UTC vs local date boundaries!)
+  const cityDatesSet = new Set<string>([localToday, ...dates]);
+  const cityDates = [...cityDatesSet].sort();
+
+  const { daily: forecasts, hourlyByDate } = await fetchMultiModelForecast(loc, cityDates);
   let updatedCount = 0;
 
-  for (const dateStr of dates) {
+  for (const dateStr of cityDates) {
     for (const isMin of [false, true]) {
       const slug = buildEventSlug(loc.slug, dateStr, isMin);
       if (!slug) continue;
@@ -368,7 +523,10 @@ async function scanCityMarkets(
       }
 
       const modelMeans = isMin ? forecasts[dateStr]?.min || {} : forecasts[dateStr]?.max || {};
-      const robust = computeRobustConsensus(modelMeans, loc.slug, loc.unit, isMin);
+      // Preserve prior models only if Open-Meteo completely failed for this city/date
+      const effectiveModelMeans =
+        Object.keys(modelMeans).length > 0 ? modelMeans : (existing?.model_means_raw || {});
+      const robust = computeRobustConsensus(effectiveModelMeans, loc.slug, loc.unit, isMin);
       if (robust.mean == null && existing?.forecast_mean == null) continue;
 
       const rawShadowMean =
@@ -384,26 +542,47 @@ async function scanCityMarkets(
       const calEntry = calibration[calKey] || calibration[`${loc.slug}_D${horizonDays}`] || {};
       const bias = resolveEffectiveCalibrationBias(calEntry);
       const defaultSigma = loc.unit === 'F' ? 2.1 : 1.25;
-      const sigma = Number(Math.max(0.65, Number(calEntry.sigma ?? defaultSigma)).toFixed(3));
-      const calibratedMean = Number((rawShadowMean + bias).toFixed(2));
+      const minSigmaFloor = loc.unit === 'F' ? 1.35 : 0.85;
       const spreadVal = robust.spread;
+      const baseSigma = Math.max(minSigmaFloor, Number(calEntry.sigma ?? defaultSigma));
+      const sigma = Number(
+        (spreadVal > 0 ? Math.hypot(baseSigma, 0.5 * spreadVal) : baseSigma).toFixed(3),
+      );
+      const calibratedMean = Number((rawShadowMean + bias).toFixed(2));
 
-      const observedIntraday =
-        dateStr === localToday && metar
-          ? cToUnit(isMin ? metar.minC : metar.maxC, loc.unit)
-          : (existing?.observed_intraday_temp ?? null);
-      const metarLatest =
-        dateStr === localToday && metar
-          ? cToUnit(metar.latestC, loc.unit)
-          : (existing?.metar_latest_temp ?? null);
-      const expectedHourVal =
-        dateStr === localToday && nwpExpectedHourTemp != null
-          ? nwpExpectedHourTemp
-          : (existing?.nwp_expected_hour_temp ?? null);
+      const obsInfo = resolveStationIntradayObservation({
+        loc,
+        dateStr,
+        localToday,
+        isMin,
+        existing,
+        rawMetarMap,
+        hkoReading,
+      });
+
+      const dayHourlyCurve =
+        hourlyByDate[dateStr] && Object.keys(hourlyByDate[dateStr]).length > 0
+          ? hourlyByDate[dateStr]
+          : (existing?.nwp_hourly_consensus ?? null);
+
+      let expectedHourVal: number | null = null;
+      if (dateStr === localToday && dayHourlyCurve) {
+        const refDate = obsInfo.metarObsTime ? new Date(obsInfo.metarObsTime) : now;
+        const obsLocal = getLocalDateAndHour(loc.tz, Number.isNaN(refDate.getTime()) ? now : refDate);
+        if (obsLocal.localDate === localToday) {
+          expectedHourVal = lookupInterpolatedHourlyTemp(dayHourlyCurve, localToday, obsLocal.localHourDecimal);
+        }
+      }
 
       const timing = localDayStatus(dateStr, loc.tz, now);
       const hoursLeft = Number((timing.remainingSeconds / 3600).toFixed(2));
       const isClosedEvent = Boolean(event.closed);
+
+      // Decide whether to rotate the 3h delta baseline (>= 1h45m elapsed since last baseline rotation)
+      const prevBaselineIso = existing?.last_3h_baseline_at || (existing as Record<string, unknown> | null)?.last_lite_refresh || null;
+      const prevBaselineMs = typeof prevBaselineIso === 'string' ? Date.parse(prevBaselineIso) : NaN;
+      const shouldRotateBaseline =
+        !Number.isFinite(prevBaselineMs) || now.getTime() - prevBaselineMs >= BASELINE_3H_MIN_ELAPSED_MS;
 
       const buckets: DistributionBucket[] = [];
       let probSum = 0;
@@ -417,7 +596,12 @@ async function scanCityMarkets(
         const prices = parseJsonStringArray(gm.outcomePrices);
         const tokenIds = parseJsonStringArray(gm.clobTokenIds);
         const yesPrice = prices[0] != null ? Number(Number(prices[0]).toFixed(4)) : null;
-        const noPrice = prices[1] != null ? Number(Number(prices[1]).toFixed(4)) : yesPrice != null ? Number((1 - yesPrice).toFixed(4)) : null;
+        const noPrice =
+          prices[1] != null
+            ? Number(Number(prices[1]).toFixed(4))
+            : yesPrice != null
+              ? Number((1 - yesPrice).toFixed(4))
+              : null;
         const bestBid = gm.bestBid != null && Number.isFinite(Number(gm.bestBid)) ? Number(Number(gm.bestBid).toFixed(4)) : null;
         const bestAsk = gm.bestAsk != null && Number.isFinite(Number(gm.bestAsk)) ? Number(Number(gm.bestAsk).toFixed(4)) : yesPrice;
         const bidAskSpread =
@@ -426,17 +610,15 @@ async function scanCityMarkets(
             : 0;
 
         let eliminated = false;
-        if (observedIntraday != null) {
-          if (!isMin && rng[1] < 998 && observedIntraday > rng[1] + 0.49) eliminated = true;
-          if (isMin && rng[0] > -998 && observedIntraday < rng[0] - 0.49) eliminated = true;
+        if (obsInfo.canHardEliminate && obsInfo.observedIntraday != null) {
+          if (!isMin && rng[1] < 998 && obsInfo.observedIntraday > rng[1] + 0.49) eliminated = true;
+          if (isMin && rng[0] > -998 && obsInfo.observedIntraday < rng[0] - 0.49) eliminated = true;
         }
 
         const rawProb = eliminated ? 0 : computeBucketProbability(rng, calibratedMean, sigma);
         probSum += rawProb;
 
         const prev = prevById.get(marketId);
-        const prev6hPrice = prev?.yes_price ?? null;
-        const prev6hProb = prev?.model_prob ?? null;
 
         buckets.push({
           question: gm.question || '',
@@ -453,24 +635,12 @@ async function scanCityMarkets(
           no_token_id: tokenIds[1] || prev?.no_token_id || null,
           model_prob: rawProb,
           intraday_eliminated: eliminated,
-          prev_scan6h_yes_price: prev6hPrice,
-          scan6h_yes_price: yesPrice,
-          yes_price_6h_change:
-            yesPrice != null && prev6hPrice != null ? Number((yesPrice - prev6hPrice).toFixed(4)) : 0,
-          yes_price_6h_pct_change:
-            yesPrice != null && prev6hPrice != null && prev6hPrice > 0
-              ? Number((((yesPrice - prev6hPrice) / prev6hPrice) * 100).toFixed(1))
-              : 0,
-          prev_scan6h_model_prob: prev6hProb,
-          prev_10m_yes_price: prev?.prev_10m_yes_price ?? prev6hPrice,
-          yes_price_10m_change: prev?.yes_price_10m_change ?? 0,
-          yes_price_10m_pct_change: prev?.yes_price_10m_pct_change ?? 0,
         });
       }
 
       if (buckets.length === 0) continue;
 
-      // Normalize model_prob and compute belief_prob, ev, and 6h prob delta
+      // Normalize model_prob and compute belief_prob, ev, and rock-solid 3h + 10m deltas
       for (const b of buckets) {
         const normProb = probSum > 0 ? Number(((b.model_prob || 0) / probSum).toFixed(4)) : 0;
         b.model_prob = normProb;
@@ -478,12 +648,16 @@ async function scanCityMarkets(
         const belief = Number((0.5 * normProb + 0.5 * mktP).toFixed(4));
         b.belief_prob = belief;
         b.ev = mktP > 0.001 ? Number(((belief - mktP) / mktP).toFixed(4)) : null;
-        b.model_prob_6h_change =
-          b.prev_scan6h_model_prob != null
-            ? Number((normProb - b.prev_scan6h_model_prob).toFixed(4))
-            : 0;
-        b.model_prob_change = b.model_prob_6h_change;
-        b.yes_price_change = b.yes_price_6h_change ?? 0;
+
+        const prev = prevById.get(String(b.market_id));
+        const deltas = computeScanDeltas({
+          scanKind: '3h',
+          shouldRotateBaseline,
+          newYesPrice: b.yes_price ?? null,
+          newModelProb: normProb,
+          prev,
+        });
+        Object.assign(b, deltas);
       }
 
       // Sort buckets by temperature range ascending
@@ -502,15 +676,23 @@ async function scanCityMarkets(
         time_status: timing.kind,
         last_scan: mode === 'once' ? nowIso : (existing as Record<string, unknown> | null)?.last_scan || nowIso,
         last_lite_refresh: nowIso,
+        last_3h_baseline_at: shouldRotateBaseline
+          ? nowIso
+          : (existing?.last_3h_baseline_at || nowIso),
         horizon_days: horizonDays,
         forecast_mean: calibratedMean,
         forecast_mean_shadow: rawShadowMean,
+        applied_calibration_bias: bias,
         sigma,
-        model_means_raw: Object.keys(modelMeans).length > 0 ? modelMeans : (existing?.model_means_raw || {}),
+        model_means_raw: effectiveModelMeans,
         model_spread: spreadVal,
-        observed_intraday_temp: observedIntraday,
-        metar_latest_temp: metarLatest,
+        observed_intraday_temp: obsInfo.observedIntraday,
+        observed_intraday_date: obsInfo.observedDate,
+        observed_intraday_source: obsInfo.observedSource,
+        metar_latest_temp: obsInfo.metarLatest,
+        metar_obs_time: obsInfo.metarObsTime,
         nwp_expected_hour_temp: expectedHourVal,
+        nwp_hourly_consensus: dayHourlyCurve,
         full_distribution: buckets,
       };
 
@@ -615,7 +797,10 @@ async function runPriceRefreshOnly(now: Date): Promise<number> {
   const stations = openFiles
     .map((x) => LOCATIONS[x.mkt.city]?.station || '')
     .filter(Boolean);
-  const metarMap = await fetchMetarExtremes(stations);
+  const [rawMetarMap, hkoReading] = await Promise.all([
+    fetchRawMetarByStation(stations),
+    fetchOfficialHkoReading(),
+  ]);
 
   let refreshed = 0;
   await runInBatches(openFiles, 6, async ({ filePath, mkt }) => {
@@ -623,11 +808,35 @@ async function runPriceRefreshOnly(now: Date): Promise<number> {
     if (!loc) return;
     const isMin = filePath.endsWith('_min.json') || mkt.market_type === 'min';
     const localToday = getLocalDateStr(loc.tz, now);
-    const icaoKey = getMetarIcaoStation(loc.station);
-    const metar = icaoKey ? metarMap.get(icaoKey) : undefined;
-    if (mkt.date === localToday && metar) {
-      mkt.observed_intraday_temp = cToUnit(isMin ? metar.minC : metar.maxC, loc.unit);
-      mkt.metar_latest_temp = cToUnit(metar.latestC, loc.unit);
+
+    const obsInfo = resolveStationIntradayObservation({
+      loc,
+      dateStr: mkt.date,
+      localToday,
+      isMin,
+      existing: mkt,
+      rawMetarMap,
+      hkoReading,
+    });
+
+    if (mkt.date === localToday) {
+      mkt.observed_intraday_temp = obsInfo.observedIntraday;
+      mkt.observed_intraday_date = obsInfo.observedDate;
+      mkt.observed_intraday_source = obsInfo.observedSource;
+      mkt.metar_latest_temp = obsInfo.metarLatest;
+      mkt.metar_obs_time = obsInfo.metarObsTime;
+
+      if (mkt.nwp_hourly_consensus) {
+        const refDate = obsInfo.metarObsTime ? new Date(obsInfo.metarObsTime) : now;
+        const obsLocal = getLocalDateAndHour(loc.tz, Number.isNaN(refDate.getTime()) ? now : refDate);
+        if (obsLocal.localDate === localToday) {
+          mkt.nwp_expected_hour_temp = lookupInterpolatedHourlyTemp(
+            mkt.nwp_hourly_consensus,
+            localToday,
+            obsLocal.localHourDecimal,
+          );
+        }
+      }
     }
 
     const timing = localDayStatus(mkt.date, loc.tz, now);
@@ -646,27 +855,28 @@ async function runPriceRefreshOnly(now: Date): Promise<number> {
         yesPrice: b.yes_price ?? null,
       });
       if (ob.source === 'live_clob_l2') {
-        const prev10m = b.yes_price ?? null;
         const newMid = ob.midPrice ?? ob.bestAsk ?? ob.bestBid ?? b.yes_price ?? null;
         b.best_bid = ob.bestBid;
         b.best_ask = ob.bestAsk;
         b.bid_ask_spread = ob.spread ?? b.bid_ask_spread;
         if (newMid != null) {
-          b.prev_10m_yes_price = prev10m;
-          b.yes_price = Number(newMid.toFixed(4));
-          b.no_price = Number((1 - b.yes_price).toFixed(4));
-          b.yes_price_10m_change =
-            prev10m != null ? Number((b.yes_price - prev10m).toFixed(4)) : 0;
-          b.yes_price_10m_pct_change =
-            prev10m != null && prev10m > 0
-              ? Number((((b.yes_price - prev10m) / prev10m) * 100).toFixed(1))
-              : 0;
+          const roundedMid = Number(newMid.toFixed(4));
+          const deltas = computeScanDeltas({
+            scanKind: '10m',
+            shouldRotateBaseline: false,
+            newYesPrice: roundedMid,
+            newModelProb: b.model_prob ?? null,
+            prev: b,
+          });
+          b.yes_price = roundedMid;
+          b.no_price = Number((1 - roundedMid).toFixed(4));
+          Object.assign(b, deltas);
         }
         changed = true;
       }
     }
 
-    if (changed || (mkt.date === localToday && metar)) {
+    if (changed || mkt.date === localToday) {
       fs.writeFileSync(filePath, JSON.stringify(mkt, null, 2), 'utf-8');
       refreshed++;
     }
@@ -715,14 +925,26 @@ async function main(): Promise<void> {
     }
   }
 
-  const metarMap = await fetchMetarExtremes(locations.map((l) => l.station));
-  console.log(`[weatherScan:${mode}] Loaded METAR observations for ${metarMap.size} stations.`);
+  const [rawMetarMap, hkoReading] = await Promise.all([
+    fetchRawMetarByStation(locations.map((l) => l.station)),
+    fetchOfficialHkoReading(),
+  ]);
+  console.log(
+    `[weatherScan:${mode}] Loaded raw METAR history for ${rawMetarMap.size} stations` +
+      (hkoReading ? ` + official HKO (${hkoReading.tempC}°C on ${hkoReading.localDate}).` : '.'),
+  );
 
   let totalUpdated = 0;
-  await runInBatches(locations, 6, async (loc) => {
-    const count = await scanCityMarkets(loc, dates, mode, calibration, metarMap, now);
-    totalUpdated += count;
-  });
+  // Batch size 2 + 200ms pacing avoids Open-Meteo HTTP 429 model dropouts
+  await runInBatches(
+    locations,
+    2,
+    async (loc) => {
+      const count = await scanCityMarkets(loc, dates, mode, calibration, rawMetarMap, hkoReading, now);
+      totalUpdated += count;
+    },
+    200,
+  );
 
   updateLastScanTimestamp(mode === 'once' ? 'full' : 'lite', now);
   console.log(`[weatherScan:${mode}] Completed successfully. Updated ${totalUpdated} market files at ${now.toISOString()}`);

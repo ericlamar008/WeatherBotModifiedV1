@@ -71,19 +71,19 @@ function signalBadgeHtml(isMain: boolean, isSmartMain: boolean, evVal: number | 
   return '';
 }
 
-function formatPctParen(pctVal: number | null | undefined, pct6hVal: number | null | undefined = null): string {
-  if (pctVal == null && pct6hVal == null) return '';
-  const v10 = Number(pctVal ?? pct6hVal ?? 0);
-  const v6 = pct6hVal != null ? Number(pct6hVal) : null;
-  if (v6 != null) {
+function formatPctParen(pctVal: number | null | undefined, pct3hVal: number | null | undefined = null): string {
+  if (pctVal == null && pct3hVal == null) return '';
+  const v10 = Number(pctVal ?? pct3hVal ?? 0);
+  const v3 = pct3hVal != null ? Number(pct3hVal) : null;
+  if (v3 != null) {
     const c10 = Math.abs(v10) < 0.05 ? 'chg-zero' : v10 > 0 ? 'chg-pos' : 'chg-neg';
-    const c6 = Math.abs(v6) < 0.05 ? 'chg-zero' : v6 > 0 ? 'chg-pos' : 'chg-neg';
+    const c3 = Math.abs(v3) < 0.05 ? 'chg-zero' : v3 > 0 ? 'chg-pos' : 'chg-neg';
     const s10 = Math.abs(v10) < 0.05 ? '0.0%' : `${v10 > 0 ? '+' : ''}${v10.toFixed(1)}%`;
-    const s6 = Math.abs(v6) < 0.05 ? '0.0%' : `${v6 > 0 ? '+' : ''}${v6.toFixed(1)}%`;
+    const s3 = Math.abs(v3) < 0.05 ? '0.0%' : `${v3 > 0 ? '+' : ''}${v3.toFixed(1)}%`;
     return (
       ` <span class="${c10}" title="تغییر نسبت به اسکن قبلی">(${s10})</span>` +
       `<div style="font-size:10.5px;color:var(--text-dim);line-height:1.2;margin-top:2px;direction:ltr" ` +
-      `title="تغییر نسبت به اسکن ۶ ساعته اخیر">(6h: <span class="${c6}">${s6}</span>)</div>`
+      `title="تغییر نسبت به اسکن ۳ ساعته اخیر">(3h: <span class="${c3}">${s3}</span>)</div>`
     );
   }
   if (Math.abs(v10) < 0.05) return ' <span class="chg-zero">(0.0%)</span>';
@@ -173,67 +173,85 @@ function bucketTableHtml(
     const rawModelProb = b.model_prob ?? null;
     const yesPrice = b.yes_price ?? null;
 
-    let m6hChg = b.model_prob_6h_change ?? b.model_prob_change ?? null;
-    if (m6hChg == null && rawModelProb != null && b.prev_scan6h_model_prob != null) {
-      m6hChg = Number((rawModelProb - b.prev_scan6h_model_prob).toFixed(4));
+    let m3hChg = b.model_prob_6h_change ?? b.model_prob_change ?? null;
+    if ((m3hChg == null || Math.abs(m3hChg) < 0.0005) && rawModelProb != null && b.prev_scan6h_model_prob != null) {
+      m3hChg = Number((rawModelProb - b.prev_scan6h_model_prob).toFixed(4));
     }
-    if (m6hChg == null) m6hChg = 0;
+    if (m3hChg == null) m3hChg = 0;
 
-    const m10mChg = b.model_prob_10m_change ?? b.model_prob_change ?? m6hChg;
-    let smartM6hChg = m6hChg;
+    const m10mChg = b.model_prob_10m_change ?? b.model_prob_change ?? m3hChg;
+    let smartM3hChg = m3hChg;
     let smartM10mChg = m10mChg;
     if (isElim && b.prev_scan6h_model_prob != null && b.prev_scan6h_model_prob > 0.0005) {
-      smartM6hChg = -Number(b.prev_scan6h_model_prob.toFixed(4));
-      smartM10mChg = smartM6hChg;
+      smartM3hChg = -Number(b.prev_scan6h_model_prob.toFixed(4));
+      smartM10mChg = smartM3hChg;
+    } else if (
+      Math.abs(smartM3hChg) < 0.0005 &&
+      modelProb != null &&
+      b.prev_scan6h_model_prob != null &&
+      Math.abs(modelProb - b.prev_scan6h_model_prob) >= 0.0005
+    ) {
+      smartM3hChg = Number((modelProb - b.prev_scan6h_model_prob).toFixed(4));
+      if (Math.abs(smartM10mChg) < 0.0005) smartM10mChg = smartM3hChg;
     }
 
     let p10mChg = b.yes_price_10m_change ?? null;
-    if (p10mChg == null && yesPrice != null && b.prev_10m_yes_price != null) {
+    if (
+      (p10mChg == null || Math.abs(p10mChg) < 0.0005) &&
+      yesPrice != null &&
+      b.prev_10m_yes_price != null &&
+      Math.abs(yesPrice - b.prev_10m_yes_price) >= 0.0005
+    ) {
       p10mChg = Number((yesPrice - b.prev_10m_yes_price).toFixed(4));
     }
     if (p10mChg == null) p10mChg = b.yes_price_change ?? 0;
 
     let p10mPct = b.yes_price_10m_pct_change ?? null;
-    if (p10mPct == null && yesPrice != null) {
+    if ((p10mPct == null || (Math.abs(p10mPct) < 0.05 && Math.abs(p10mChg) >= 0.0005)) && yesPrice != null) {
       const prev10mP = b.prev_10m_yes_price ?? yesPrice - p10mChg;
       if (Math.abs(p10mChg) < 0.0005) p10mPct = 0;
       else if (prev10mP > 0.001) p10mPct = Number(((p10mChg / prev10mP) * 100).toFixed(1));
       else p10mPct = Number((p10mChg * 100).toFixed(1));
     }
 
-    let p6hChg = b.yes_price_6h_change ?? null;
-    if (p6hChg == null && yesPrice != null) {
-      const ref6h = b.scan6h_yes_price ?? b.prev_scan6h_yes_price;
-      if (ref6h != null) p6hChg = Number((yesPrice - ref6h).toFixed(4));
+    // Always compute live 3h price delta against stored 3h anchor if the cached 6h/3h change is stale or 0
+    const ref3h =
+      b.scan6h_yes_price != null && yesPrice != null && Math.abs(yesPrice - b.scan6h_yes_price) >= 0.0005
+        ? b.scan6h_yes_price
+        : (b.prev_scan6h_yes_price ?? b.scan6h_yes_price ?? null);
+    let p3hChg = b.yes_price_6h_change ?? null;
+    if (yesPrice != null && ref3h != null && (p3hChg == null || Math.abs(p3hChg) < 0.0005)) {
+      const liveDiff = Number((yesPrice - ref3h).toFixed(4));
+      if (Math.abs(liveDiff) >= 0.0005) p3hChg = liveDiff;
     }
-    if (p6hChg == null) p6hChg = 0;
+    if (p3hChg == null) p3hChg = 0;
 
-    let p6hPct = b.yes_price_6h_pct_change ?? null;
-    if (p6hPct == null && yesPrice != null) {
-      const prev6hP = yesPrice - p6hChg;
-      if (Math.abs(p6hChg) < 0.0005) p6hPct = 0;
-      else if (prev6hP > 0.001) p6hPct = Number(((p6hChg / prev6hP) * 100).toFixed(1));
-      else p6hPct = Number((p6hChg * 100).toFixed(1));
+    let p3hPct = b.yes_price_6h_pct_change ?? null;
+    if ((p3hPct == null || (Math.abs(p3hPct) < 0.05 && Math.abs(p3hChg) >= 0.0005)) && yesPrice != null) {
+      const prev3hP = yesPrice - p3hChg;
+      if (Math.abs(p3hChg) < 0.0005) p3hPct = 0;
+      else if (prev3hP > 0.001) p3hPct = Number(((p3hChg / prev3hP) * 100).toFixed(1));
+      else p3hPct = Number((p3hChg * 100).toFixed(1));
     }
 
     let modelStrSmart = modelProb != null ? `${(modelProb * 100).toFixed(1)}%` : '-';
     if (modelProb != null) {
-      modelStrSmart += formatPctParen(smartM10mChg * 100, smartM6hChg * 100);
+      modelStrSmart += formatPctParen(smartM10mChg * 100, smartM3hChg * 100);
     }
     let modelStrLeg = rawModelProb != null ? `${(rawModelProb * 100).toFixed(1)}%` : modelStrSmart;
     if (rawModelProb != null) {
-      modelStrLeg += formatPctParen(m10mChg * 100, m6hChg * 100);
+      modelStrLeg += formatPctParen(m10mChg * 100, m3hChg * 100);
     }
     const modelStr = `<span class="smart-val">${modelStrSmart}</span><span class="legacy-val" style="display:none">${modelStrLeg}</span>`;
 
     let marketStr = yesPrice != null ? `${(yesPrice * 100).toFixed(1)}%` : '-';
     if (yesPrice != null) {
-      marketStr += formatPctParen(p10mChg * 100, p6hChg * 100);
+      marketStr += formatPctParen(p10mChg * 100, p3hChg * 100);
     }
 
     let priceStr = yesPrice != null ? yesPrice.toFixed(3) : '-';
     if (yesPrice != null) {
-      priceStr += formatPctParen(p10mPct, p6hPct);
+      priceStr += formatPctParen(p10mPct, p3hPct);
     }
 
     const beliefVal = b.smart_belief_prob ?? b.belief_prob ?? null;
@@ -395,9 +413,16 @@ function submodelBarHtml(m: MarketRecord): string {
       `<span class="sm-chip" style="border-color:#9333ea55;color:var(--purple)">پراکندگی مدل‌ها: ±${Number(modelSpread).toFixed(2)}${escapeHtml(unitSym)}</span>`,
     );
   }
-  if (obsTemp != null) {
+  const locCfg = LOCATIONS[m.city];
+  const isProxyObs = Boolean(
+    m.observed_intraday_source === 'proxy_metar' ||
+      (locCfg?.resolve_source === 'hko' && m.observed_intraday_source !== 'hko_official'),
+  );
+  const obsDateOk = !m.observed_intraday_date || m.observed_intraday_date === m.date;
+  if (obsTemp != null && !isProxyObs && obsDateOk) {
+    const srcTag = m.observed_intraday_source === 'hko_official' ? 'HKO' : 'METAR';
     chips.push(
-      `<span class="sm-chip" style="background:var(--amber-bg);color:var(--amber);border-color:#b4530955;font-weight:700">🌡️ دمای ثبت‌شده امروز (METAR): ${Number(obsTemp).toFixed(1)}${escapeHtml(unitSym)}</span>`,
+      `<span class="sm-chip" style="background:var(--amber-bg);color:var(--amber);border-color:#b4530955;font-weight:700">🌡️ دمای ثبت‌شده امروز (${srcTag}): ${Number(obsTemp).toFixed(1)}${escapeHtml(unitSym)}</span>`,
     );
   }
   if (m.intraday_nowcast_reason) {

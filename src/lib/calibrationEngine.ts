@@ -1,6 +1,7 @@
 import {
   computeIntradayMetarNowcast,
   getLocalDateAndHour,
+  lookupInterpolatedHourlyTemp,
 } from './intradayNowcast';
 import {
   GEM_PRUNED_CITIES,
@@ -89,6 +90,7 @@ export interface DistributionBucket {
   ev?: number | null;
   intraday_eliminated?: boolean;
   prev_scan6h_model_prob?: number | null;
+  scan6h_model_prob?: number | null;
   model_prob_6h_change?: number | null;
   model_prob_10m_change?: number | null;
   model_prob_change?: number | null;
@@ -125,8 +127,14 @@ export interface MarketRecord {
   model_means_raw?: Record<string, number | null>;
   model_spread?: number | null;
   observed_intraday_temp?: number | null;
+  observed_intraday_date?: string | null;
+  observed_intraday_source?: 'metar' | 'hko_official' | 'proxy_metar' | null;
   metar_latest_temp?: number | null;
+  metar_obs_time?: string | null;
   nwp_expected_hour_temp?: number | null;
+  nwp_hourly_consensus?: Record<string, number> | null;
+  applied_calibration_bias?: number | null;
+  last_3h_baseline_at?: string | null;
   intraday_nowcast_shift?: number | null;
   intraday_sigma_factor?: number | null;
   intraday_nowcast_reason?: string | null;
@@ -801,39 +809,96 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
     }
   }
 
-  let sigma = baseSigma;
+  // Enforce physically realistic minimum sigma floor + spread-aware uncertainty inflation
+  // so tight historical sigmas (e.g. 0.55°C or 0.94°F) never produce overconfident 3% vs 63% mismatches.
+  const minPreTightenSigma = unitNorm === 'F' ? 1.35 : 0.85;
+  let sigma = Math.max(minPreTightenSigma, baseSigma);
+  if (modelSpread != null && modelSpread > 0) {
+    sigma = Number(Math.hypot(sigma, 0.5 * modelSpread).toFixed(3));
+  }
+
+  const loc = LOCATIONS[citySlug];
+  // Hong Kong resolves via downtown Hong Kong Observatory (HKO), NOT Chek Lap Kok airport (VHHH).
+  // Treat legacy Hong Kong readings lacking `observed_intraday_source: 'hko_official'` as non-authoritative proxy readings.
+  const isProxyStation = Boolean(
+    enriched.observed_intraday_source === 'proxy_metar' ||
+      (loc?.resolve_source === 'hko' && enriched.observed_intraday_source !== 'hko_official'),
+  );
+  const obsDateMatches =
+    !enriched.observed_intraday_date || enriched.observed_intraday_date === enriched.date;
+
   // Physics-based Intraday METAR Diurnal Nowcast Assimilation (D0 only; strictly NO-OP on D1/D2)
-  if (smartMean != null && enriched.status === 'open') {
-    const loc = LOCATIONS[citySlug];
-    if (loc) {
-      const { localDate, localHourDecimal } = getLocalDateAndHour(loc.tz);
-      const isLocalToday = enriched.date === localDate;
-      if (isLocalToday && (enriched.observed_intraday_temp != null || enriched.metar_latest_temp != null)) {
-        const nowcast = computeIntradayMetarNowcast({
-          forecastMean: smartMean,
-          baseSigma: sigma,
-          unit: unitNorm,
-          marketType: isMinMkt ? 'min' : 'max',
-          isLocalToday: true,
-          localHourDecimal,
-          observedIntradayExtreme: enriched.observed_intraday_temp ?? null,
-          observedLatestTemp: enriched.metar_latest_temp ?? null,
-          nwpExpectedCurrentHourTemp: enriched.nwp_expected_hour_temp ?? null,
-        });
-        smartMean = nowcast.adjustedMean;
-        sigma = nowcast.adjustedSigma;
-        enriched.intraday_nowcast_shift = nowcast.shift;
-        enriched.intraday_sigma_factor = nowcast.sigmaFactor;
-        enriched.intraday_nowcast_reason = nowcast.reason;
+  if (smartMean != null && enriched.status === 'open' && loc) {
+    const now = new Date();
+    const { localDate, localHourDecimal } = getLocalDateAndHour(loc.tz, now);
+    const isLocalToday = enriched.date === localDate;
+    if (
+      isLocalToday &&
+      obsDateMatches &&
+      (enriched.observed_intraday_temp != null || enriched.metar_latest_temp != null)
+    ) {
+      let metarObsAgeMinutes: number | null = null;
+      let expectedHourTemp: number | null = null;
+      if (enriched.metar_obs_time) {
+        const obsDate = new Date(enriched.metar_obs_time);
+        if (!Number.isNaN(obsDate.getTime())) {
+          metarObsAgeMinutes = (now.getTime() - obsDate.getTime()) / 60_000;
+          const obsLocal = getLocalDateAndHour(loc.tz, obsDate);
+          if (obsLocal.localDate === localDate && enriched.nwp_hourly_consensus) {
+            expectedHourTemp = lookupInterpolatedHourlyTemp(
+              enriched.nwp_hourly_consensus,
+              localDate,
+              obsLocal.localHourDecimal,
+            );
+          }
+        }
       }
+      if (expectedHourTemp == null && enriched.nwp_hourly_consensus) {
+        expectedHourTemp = lookupInterpolatedHourlyTemp(
+          enriched.nwp_hourly_consensus,
+          localDate,
+          localHourDecimal,
+        );
+      }
+      // Only fall back to legacy scalar nwp_expected_hour_temp when metar_obs_time is fresh or hourly table is absent
+      if (expectedHourTemp == null && (metarObsAgeMinutes == null || metarObsAgeMinutes <= 90)) {
+        expectedHourTemp = enriched.nwp_expected_hour_temp ?? null;
+      }
+
+      const appliedBias =
+        enriched.applied_calibration_bias != null && Number.isFinite(Number(enriched.applied_calibration_bias))
+          ? Number(enriched.applied_calibration_bias)
+          : fCal != null && fSh != null
+            ? Number((Number(fCal) - Number(fSh)).toFixed(3))
+            : 0;
+
+      const nowcast = computeIntradayMetarNowcast({
+        forecastMean: smartMean,
+        baseSigma: sigma,
+        unit: unitNorm,
+        marketType: isMinMkt ? 'min' : 'max',
+        isLocalToday: true,
+        localHourDecimal,
+        observedIntradayExtreme: enriched.observed_intraday_temp ?? null,
+        observedLatestTemp: enriched.metar_latest_temp ?? null,
+        nwpExpectedCurrentHourTemp: expectedHourTemp,
+        appliedCalibrationBias: appliedBias,
+        metarObsAgeMinutes,
+        isProxyStation,
+      });
+      smartMean = nowcast.adjustedMean;
+      sigma = nowcast.adjustedSigma;
+      enriched.intraday_nowcast_shift = nowcast.shift;
+      enriched.intraday_sigma_factor = nowcast.sigmaFactor;
+      enriched.intraday_nowcast_reason = nowcast.reason;
     }
   }
 
   enriched.smart_forecast_mean = smartMean;
   enriched.smart_sigma = sigma;
 
-  const obsBound = enriched.observed_intraday_temp;
-  const compSigma = Math.max(unitNorm === 'C' ? 0.55 : 0.95, sigma * 0.78);
+  const obsBound = !isProxyStation && obsDateMatches ? enriched.observed_intraday_temp : null;
+  const compSigma = Math.max(unitNorm === 'C' ? 0.65 : 1.1, sigma * 0.78);
   const rawConsensus =
     validEntries.length > 0 ? validEntries.reduce((s, [, v]) => s + v, 0) / validEntries.length : null;
   const calShift = smartMean != null && rawConsensus != null ? smartMean - rawConsensus : 0;
@@ -846,8 +911,10 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
     for (const b of fullDist) {
       const rng = b.range || [-999, 999];
       const [low, high] = rng;
-      let alreadyElim = Boolean(b.intraday_eliminated);
-      if (!alreadyElim && obsBound != null) {
+      // Recompute intraday elimination strictly from authoritative same-day station observations
+      // (never perpetuate stale/proxy elimination flags such as VHHH wiping out HKO's winning bucket!)
+      let alreadyElim = false;
+      if (obsBound != null) {
         const obVal = Number(obsBound);
         if (!Number.isNaN(obVal)) {
           if (!isMinMkt && high < 998 && high + 0.49 < obVal) alreadyElim = true;
