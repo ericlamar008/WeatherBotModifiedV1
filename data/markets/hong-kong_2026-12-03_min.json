@@ -5,7 +5,7 @@
   "unit": "C",
   "status": "open",
   "market_type": "min",
-  "hours_left": 1.04,
+  "hours_left": 0.87,
   "time_status": "local_day_open",
   "last_scan": "2026-12-03T02:15:55.480Z",
   "last_lite_refresh": "2026-12-03T13:46:09.869Z",
@@ -23,7 +23,7 @@
   "model_spread": 0.55,
   "observed_intraday_temp": 23,
   "metar_latest_temp": 25,
-  "nwp_expected_hour_temp": 23.4,
+  "nwp_expected_hour_temp": 23.2,
   "full_distribution": [
     {
       "question": "Will the lowest temperature in Hong Kong be 17°C or below on December 3?",
@@ -134,10 +134,10 @@
         20,
         20
       ],
-      "yes_price": 0.048,
-      "no_price": 0.952,
+      "yes_price": 0.001,
+      "no_price": 0.999,
       "best_bid": null,
-      "best_ask": 0.048,
+      "best_ask": 0.001,
       "bid_ask_spread": 0,
       "ask": 0.051,
       "effective_ask": 0.051,
@@ -149,17 +149,17 @@
       "ev": 1.0314,
       "prev_scan6h_yes_price": 0.0185,
       "scan6h_yes_price": 0.0255,
-      "yes_price_6h_change": 0.0225,
-      "yes_price_6h_pct_change": 88.2,
+      "yes_price_6h_change": -0.0245,
+      "yes_price_6h_pct_change": -96.1,
       "prev_scan6h_model_prob": 0.0781,
       "scan6h_model_prob": 0.0781,
       "model_prob_6h_change": 0,
       "model_prob_10m_change": 0,
       "model_prob_change": 0,
       "prev_10m_yes_price": 0.048,
-      "yes_price_10m_change": 0,
-      "yes_price_10m_pct_change": 0,
-      "yes_price_change": 0
+      "yes_price_10m_change": -0.047,
+      "yes_price_10m_pct_change": -97.9,
+      "yes_price_change": -0.047
     },
     {
       "question": "Will the lowest temperature in Hong Kong be 21°C on December 3?",
@@ -402,7 +402,7 @@
   ],
   "observed_intraday_date": "2026-12-03",
   "observed_intraday_source": "hko_official",
-  "metar_obs_time": "2026-12-03T14:00:00.000Z",
+  "metar_obs_time": "2026-12-03T15:00:00.000Z",
   "last_3h_baseline_at": "2026-12-03T13:46:09.869Z",
   "applied_calibration_bias": 0.68,
   "nwp_hourly_consensus": {
