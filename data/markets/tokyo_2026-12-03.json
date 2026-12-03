@@ -5,7 +5,7 @@
   "unit": "C",
   "status": "open",
   "market_type": "max",
-  "hours_left": 4.04,
+  "hours_left": 3.87,
   "time_status": "local_day_open",
   "last_scan": "2026-12-03T02:15:55.480Z",
   "last_lite_refresh": "2026-12-03T10:45:53.239Z",
@@ -23,7 +23,7 @@
   "model_spread": 0.65,
   "observed_intraday_temp": 20,
   "metar_latest_temp": 19,
-  "nwp_expected_hour_temp": 17.5,
+  "nwp_expected_hour_temp": 17.4,
   "full_distribution": [
     {
       "question": "Will the highest temperature in Tokyo be 14°C or below on December 3?",
@@ -258,10 +258,10 @@
       "model_prob_6h_change": -0.0021,
       "model_prob_10m_change": -0.0021,
       "model_prob_change": -0.0021,
-      "prev_10m_yes_price": 0.9985,
-      "yes_price_10m_change": -0.0025,
-      "yes_price_10m_pct_change": -0.3,
-      "yes_price_change": -0.0025
+      "prev_10m_yes_price": 0.996,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
+      "yes_price_change": 0
     },
     {
       "question": "Will the highest temperature in Tokyo be 21°C on December 3?",
@@ -270,10 +270,10 @@
         21,
         21
       ],
-      "yes_price": 0.001,
-      "no_price": 0.999,
+      "yes_price": 0.008,
+      "no_price": 0.992,
       "best_bid": null,
-      "best_ask": 0.001,
+      "best_ask": 0.008,
       "bid_ask_spread": 0.001,
       "ask": 0.002,
       "effective_ask": 0.002,
@@ -285,17 +285,17 @@
       "ev": 63.5333,
       "prev_scan6h_yes_price": 0.026,
       "scan6h_yes_price": 0.0015,
-      "yes_price_6h_change": -0.0005,
-      "yes_price_6h_pct_change": -33.3,
+      "yes_price_6h_change": 0.0065,
+      "yes_price_6h_pct_change": 433.3,
       "prev_scan6h_model_prob": 0.1887,
       "scan6h_model_prob": 0.1921,
       "model_prob_6h_change": 0.0034,
       "model_prob_10m_change": 0.0034,
       "model_prob_change": 0.0034,
-      "prev_10m_yes_price": 0.0015,
-      "yes_price_10m_change": -0.0005,
-      "yes_price_10m_pct_change": -33.3,
-      "yes_price_change": -0.0005
+      "prev_10m_yes_price": 0.001,
+      "yes_price_10m_change": 0.007,
+      "yes_price_10m_pct_change": 0.7,
+      "yes_price_change": 0.007
     },
     {
       "question": "Will the highest temperature in Tokyo be 22°C on December 3?",
@@ -402,7 +402,7 @@
   ],
   "observed_intraday_date": "2026-12-03",
   "observed_intraday_source": "metar",
-  "metar_obs_time": "2026-12-03T10:30:00.000Z",
+  "metar_obs_time": "2026-12-03T11:00:00.000Z",
   "last_3h_baseline_at": "2026-12-03T10:45:53.239Z",
   "applied_calibration_bias": 0.104,
   "nwp_hourly_consensus": {
