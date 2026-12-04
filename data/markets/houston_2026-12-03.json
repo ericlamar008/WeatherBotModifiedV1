@@ -5,10 +5,10 @@
   "unit": "F",
   "status": "open",
   "market_type": "max",
-  "hours_left": 3.87,
+  "hours_left": 3.73,
   "time_status": "local_day_open",
-  "last_scan": "2026-12-03T02:15:55.480Z",
-  "last_lite_refresh": "2026-12-04T01:46:05.739Z",
+  "last_scan": "2026-12-04T02:15:57.359Z",
+  "last_lite_refresh": "2026-12-04T02:15:57.359Z",
   "horizon_days": 0,
   "forecast_mean": 78.3,
   "forecast_mean_shadow": 78.45,
@@ -22,7 +22,7 @@
   "model_spread": 0.95,
   "observed_intraday_temp": 81,
   "metar_latest_temp": 75.9,
-  "nwp_expected_hour_temp": 73.88,
+  "nwp_expected_hour_temp": 73.74,
   "full_distribution": [
     {
       "question": "Will the highest temperature in Houston be 71°F or below on December 3?",
@@ -201,10 +201,10 @@
         80,
         81
       ],
-      "yes_price": 0.999,
-      "no_price": 0.001,
+      "yes_price": 0.9995,
+      "no_price": 0.0005,
       "best_bid": 0.999,
-      "best_ask": null,
+      "best_ask": 1,
       "bid_ask_spread": 0.001,
       "ask": 1,
       "effective_ask": 1,
@@ -216,17 +216,17 @@
       "ev": -0.0856,
       "prev_scan6h_yes_price": 0.989,
       "scan6h_yes_price": 0.9995,
-      "yes_price_6h_change": -0.0005,
-      "yes_price_6h_pct_change": -0.1,
+      "yes_price_6h_change": 0.0105,
+      "yes_price_6h_pct_change": 1.1,
       "prev_scan6h_model_prob": 0.829,
       "scan6h_model_prob": 0.8282,
       "model_prob_6h_change": -0.0008,
       "model_prob_10m_change": -0.0008,
       "model_prob_change": -0.0008,
       "prev_10m_yes_price": 0.999,
-      "yes_price_10m_change": 0,
-      "yes_price_10m_pct_change": 0,
-      "yes_price_change": 0
+      "yes_price_10m_change": 0.0005,
+      "yes_price_10m_pct_change": 0.1,
+      "yes_price_change": 0.0005
     },
     {
       "question": "Will the highest temperature in Houston be between 82-83°F on December 3?",
@@ -235,8 +235,8 @@
         82,
         83
       ],
-      "yes_price": 0.001,
-      "no_price": 0.999,
+      "yes_price": 0.0005,
+      "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
       "bid_ask_spread": 0,
@@ -250,17 +250,17 @@
       "ev": null,
       "prev_scan6h_yes_price": 0.013,
       "scan6h_yes_price": 0.0005,
-      "yes_price_6h_change": 0.0005,
-      "yes_price_6h_pct_change": 0.1,
+      "yes_price_6h_change": -0.0125,
+      "yes_price_6h_pct_change": -96.2,
       "prev_scan6h_model_prob": 0.1367,
       "scan6h_model_prob": 0.1377,
       "model_prob_6h_change": 0.001,
       "model_prob_10m_change": 0.001,
       "model_prob_change": 0.001,
       "prev_10m_yes_price": 0.001,
-      "yes_price_10m_change": 0,
-      "yes_price_10m_pct_change": 0,
-      "yes_price_change": 0
+      "yes_price_10m_change": -0.0005,
+      "yes_price_10m_pct_change": -0.1,
+      "yes_price_change": -0.0005
     },
     {
       "question": "Will the highest temperature in Houston be between 84-85°F on December 3?",
@@ -291,10 +291,10 @@
       "model_prob_6h_change": 0,
       "model_prob_10m_change": 0,
       "model_prob_change": 0,
-      "prev_10m_yes_price": 0.002,
-      "yes_price_10m_change": -0.0015,
-      "yes_price_10m_pct_change": -75,
-      "yes_price_change": -0.0015
+      "prev_10m_yes_price": 0.0005,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
+      "yes_price_change": 0
     },
     {
       "question": "Will the highest temperature in Houston be between 86-87°F on December 3?",
@@ -423,11 +423,12 @@
     "2026-12-03T15": 77.55,
     "2026-12-03T16": 78,
     "2026-12-03T17": 77.05,
-    "2026-12-03T18": 75.15,
-    "2026-12-03T19": 74.45,
-    "2026-12-03T20": 73.8,
+    "2026-12-03T18": 75.4,
+    "2026-12-03T19": 74.4,
+    "2026-12-03T20": 73.65,
     "2026-12-03T21": 73.15,
     "2026-12-03T22": 72.55,
     "2026-12-03T23": 72.1
-  }
+  },
+  "actual_temp": 76.7
 }
