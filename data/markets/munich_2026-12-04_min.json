@@ -5,7 +5,7 @@
   "unit": "C",
   "status": "open",
   "market_type": "min",
-  "hours_left": 13.21,
+  "hours_left": 13.04,
   "time_status": "local_day_open",
   "last_scan": "2026-12-04T02:15:57.359Z",
   "last_lite_refresh": "2026-12-04T07:46:00.124Z",
@@ -23,7 +23,7 @@
   "model_spread": 0.8,
   "observed_intraday_temp": -4,
   "metar_latest_temp": -3,
-  "nwp_expected_hour_temp": -2,
+  "nwp_expected_hour_temp": -1.7,
   "full_distribution": [
     {
       "question": "Will the lowest temperature in Munich be -9°C or below on December 4?",
@@ -88,10 +88,10 @@
       "model_prob_6h_change": 0.0049,
       "model_prob_10m_change": 0.0049,
       "model_prob_change": 0.0049,
-      "prev_10m_yes_price": 0.16,
-      "yes_price_10m_change": 0.01,
-      "yes_price_10m_pct_change": 6.3,
-      "yes_price_change": 0.01
+      "prev_10m_yes_price": 0.17,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
+      "yes_price_change": 0
     },
     {
       "question": "Will the lowest temperature in Munich be -7°C on December 4?",
@@ -168,11 +168,11 @@
         -5,
         -5
       ],
-      "yes_price": 0.345,
-      "no_price": 0.655,
+      "yes_price": 0.325,
+      "no_price": 0.675,
       "best_bid": 0.01,
-      "best_ask": 0.68,
-      "bid_ask_spread": 0.67,
+      "best_ask": 0.64,
+      "bid_ask_spread": 0.63,
       "ask": 0.66,
       "effective_ask": 0.66,
       "yes_token_id": "1232698089731689493055505407386150109630241181039097414483661761768721482752",
@@ -183,17 +183,17 @@
       "ev": -0.1651,
       "prev_scan6h_yes_price": 0.315,
       "scan6h_yes_price": 0.335,
-      "yes_price_6h_change": 0.01,
-      "yes_price_6h_pct_change": 3,
+      "yes_price_6h_change": -0.01,
+      "yes_price_6h_pct_change": -3,
       "prev_scan6h_model_prob": 0.2313,
       "scan6h_model_prob": 0.2244,
       "model_prob_6h_change": -0.0069,
       "model_prob_10m_change": -0.0069,
       "model_prob_change": -0.0069,
-      "prev_10m_yes_price": 0.175,
-      "yes_price_10m_change": 0.17,
-      "yes_price_10m_pct_change": 97.1,
-      "yes_price_change": 0.17
+      "prev_10m_yes_price": 0.345,
+      "yes_price_10m_change": -0.02,
+      "yes_price_10m_pct_change": -5.8,
+      "yes_price_change": -0.02
     },
     {
       "question": "Will the lowest temperature in Munich be -4°C on December 4?",
@@ -404,7 +404,7 @@
   "applied_calibration_bias": -2.19,
   "observed_intraday_date": "2026-12-04",
   "observed_intraday_source": "metar",
-  "metar_obs_time": "2026-12-04T09:20:00.000Z",
+  "metar_obs_time": "2026-12-04T09:50:00.000Z",
   "nwp_hourly_consensus": {
     "2026-12-04T00": -2.4,
     "2026-12-04T01": -2.5,
