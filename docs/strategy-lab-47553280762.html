@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WeatherBet -- آزمایشگاه کمّی و استراتژی شهرها</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; }
+:root{--bg:#f1f5f9;--surface:#ffffff;--surface-2:#f8fafc;--border:#e2e8f0;--text:#0f172a;--text-dim:#64748b;--accent:#2563eb;--green:#15803d;--green-bg:#ecfdf5;--red:#dc2626;--red-bg:#fef2f2;--amber:#b45309;--amber-bg:#fffbeb;--blue:#2563eb;--blue-bg:#eff6ff;--purple:#7e22ce;--purple-bg:#faf5ff;}
+body{background:var(--bg);color:var(--text);font-family:"Vazirmatn","Inter","Segoe UI",Tahoma,Arial,sans-serif;margin:0;padding:0;font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1;}
+.container{max-width:1320px;margin:0 auto;padding:18px 20px 32px}
+.top-header-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 18px;margin-bottom:16px;box-shadow:0 1px 3px rgba(15,23,42,0.05);}
+.tab-btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:9px;padding:7px 13px;font-size:12px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:5px}
+.tab-btn:hover{background:#f1f5f9}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:16px}
+.kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px}
+.kpi-title{font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:4px}
+.kpi-val{font-size:22px;font-weight:800}
+.kpi-sub{font-size:11.5px;color:var(--text-dim);margin-top:4px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}
+.table-scroll{overflow-x:auto;border:1px solid var(--border);border-radius:8px}
+table{width:100%;min-width:680px;border-collapse:collapse;font-size:13px;background:var(--surface);font-variant-numeric:tabular-nums}
+th,td{padding:10px 8px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap}
+th{background:var(--surface-2);color:var(--text-dim);font-size:11.5px;font-weight:600}
+.ltr-inline{direction:ltr;unicode-bidi:embed}
+.win{color:var(--green);font-weight:700}
+.loss{color:var(--red);font-weight:700}
+.form-badge{border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;border:1px solid}
+.form-hot{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
+.form-stable{background:var(--blue-bg);color:var(--blue);border-color:#2563eb44}
+.form-cold_drop{background:var(--amber-bg);color:var(--amber);border-color:#b4530955}
+.form-weak{background:var(--red-bg);color:var(--red);border-color:#dc262644}
+.gate-badge{background:var(--purple-bg);color:var(--purple);border:1px solid #9333ea44;border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="top-header-bar">
+    <h1 style="font-size:19px;margin:0">🔬 آزمایشگاه کمّی و استراتژی شهرها (Quant Strategy Lab)</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a href="simple.html" class="tab-btn">← بازگشت به داشبورد ساده</a>
+      <a id="strategyDailyReportLink" href="/api/daily-report" class="tab-btn" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe">📅 گزارش روزانه (JSON)</a>
+    </div>
+  </header>
+  <main>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-title">تعداد کل معاملات بسته‌شده (Forensic History)</div>
+        <div class="kpi-val">422</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">نرخ برد معاملات (Win Rate)</div>
+        <div class="kpi-val" style="color:var(--green)">50.5%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">میانگین برآیند هر معامله</div>
+        <div class="kpi-val ltr-inline" style="color:var(--red)">-4.8%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">حالت فعلی گارد کیفیت سیگنال</div>
+        <div class="kpi-val" style="font-size:17px;color:var(--amber)">🟡 هشدار ایمن (ADVISORY)</div>
+        <div class="kpi-sub">حداکثر اسپرد: <span class="ltr-inline">6¢</span> • کف لبه مدل: <span class="ltr-inline">-5¢</span> • گارد خلاء: <span class="ltr-inline">8¢</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;font-size:15.5px">🛡️ بک‌تست تجربی گارد کیفیت سیگنال روی تاریخچه معاملات (105 معامله دارای داده Bid و Fair)</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>دسته معاملات</th><th>تعداد</th><th>برد / باخت</th><th>نرخ برد (WR)</th>
+              <th>میانگین PnL</th><th>برآیند تجمعی ($1/معامله)</th><th>ضرر سنگین (≤ -50%)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>کل معاملات بدون فیلتر (Baseline)</b></td>
+              <td class="ltr-inline">105</td>
+              <td class="ltr-inline">58 / 46</td>
+              <td class="ltr-inline">55.2%</td>
+              <td class="ltr-inline loss">-0.8%</td>
+              <td class="ltr-inline loss">-0.82</td>
+              <td class="ltr-inline">32</td>
+            </tr>
+            <tr style="background:rgba(232,248,238,0.45)">
+              <td><b>🟢 معاملات تاییدشده توسط گارد کیفیت</b></td>
+              <td class="ltr-inline">49</td>
+              <td class="ltr-inline">29 / 19</td>
+              <td class="ltr-inline win">59.2%</td>
+              <td class="ltr-inline win">+14.8%</td>
+              <td class="ltr-inline win">+7.27</td>
+              <td class="ltr-inline win">13</td>
+            </tr>
+            <tr style="background:rgba(253,236,235,0.45)">
+              <td><b>🔴 معاملات شکننده / مسدودشده توسط گارد</b></td>
+              <td class="ltr-inline">56</td>
+              <td class="ltr-inline">29 / 27</td>
+              <td class="ltr-inline">51.8%</td>
+              <td class="ltr-inline loss">-14.5%</td>
+              <td class="ltr-inline loss">-8.10</td>
+              <td class="ltr-inline loss">19</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="kpi-sub" style="margin-top:8px">
+        • معاملات با شانس مدل صفر (0¢): <b>9 مورد</b> با میانگین <b>-99.8%</b> &nbsp;|&nbsp;
+        • خروج‌های خودکارِ گرفتار در خلاء نقدینگی (شکاف Mid-Bid ≥ 8¢): <b>4 مورد</b>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;font-size:15.5px">ماتریس استراتژی، وزن زیرمدل‌ها (EWMA BMA) و تصمیم گیت کالیبراسیون</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>شهر</th><th>وضعیت فرم</th><th>دقت باکت دقیق</th>
+              <th>دقت ±1 باکت</th><th>MAE اخیر</th><th>بایاس اخیر</th>
+              <th>وزن زیرمدل‌ها (BMA)</th><th>تصمیم گیت</th>
+            </tr>
+          </thead>
+          <tbody><tr><td>1</td><td><b>Chicago</b> 🇺🇸</td><td><span class="form-badge form-hot">🔥 روی فرم (70.9%)</span></td><td class="ltr-inline"><b>70.9%</b></td><td class="ltr-inline">94.5%</td><td class="ltr-inline">0.84°F</td><td class="ltr-inline">+0.09°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 1% | GEM: 2% | ICON: 97%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>2</td><td><b>Dallas</b> 🇺🇸</td><td><span class="form-badge form-hot">🔥 روی فرم (65.5%)</span></td><td class="ltr-inline"><b>65.5%</b></td><td class="ltr-inline">90.9%</td><td class="ltr-inline">1°F</td><td class="ltr-inline">-0.03°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 1% | GEM: 1% | ICON: 98%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>3</td><td><b>Miami</b> 🇺🇸</td><td><span class="form-badge form-hot">🔥 روی فرم (60.5%)</span></td><td class="ltr-inline"><b>60.5%</b></td><td class="ltr-inline">92.1%</td><td class="ltr-inline">1.08°F</td><td class="ltr-inline">+0.08°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 1% | GEM: 1% | ICON: 97%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>4</td><td><b>Austin</b> 🇺🇸</td><td><span class="form-badge form-stable">✅ باثبات (56.4%)</span></td><td class="ltr-inline"><b>56.4%</b></td><td class="ltr-inline">78.2%</td><td class="ltr-inline">1.34°F</td><td class="ltr-inline">-0.23°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 15% | GFS: 42% | GEM: 1% | ICON: 42%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>5</td><td><b>Singapore</b></td><td><span class="form-badge form-hot">🔥 روی فرم (56.3%)</span></td><td class="ltr-inline"><b>56.3%</b></td><td class="ltr-inline">87.5%</td><td class="ltr-inline">0.52°C</td><td class="ltr-inline">+0.09°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 2% | GFS: 98% | GEM: 1%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>6</td><td><b>Ankara</b></td><td><span class="form-badge form-stable">✅ باثبات (53.1%)</span></td><td class="ltr-inline"><b>53.1%</b></td><td class="ltr-inline">81.6%</td><td class="ltr-inline">0.71°C</td><td class="ltr-inline">+0.11°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 33% | GFS: 15% | GEM: 14% | ICON_EU: 39%</td><td><span class="gate-badge" title="نجات هوشمند BMA (اعتبارسنجی ۱۴ روزه: خطا از 0.79° به 0.65° کاهش یافت)" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span></td></tr><tr><td>7</td><td><b>Istanbul</b></td><td><span class="form-badge form-cold_drop">⚠️ افت اخیر (52.9% vs 83.9% قدیم)</span></td><td class="ltr-inline"><b>52.9%</b></td><td class="ltr-inline">85.3%</td><td class="ltr-inline">0.65°C</td><td class="ltr-inline">+0.1°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 53% | GFS: 5% | GEM: 1% | ICON_EU: 42%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>8</td><td><b>Atlanta</b> 🇺🇸</td><td><span class="form-badge form-stable">✅ باثبات (52.7%)</span></td><td class="ltr-inline"><b>52.7%</b></td><td class="ltr-inline">85.5%</td><td class="ltr-inline">1.27°F</td><td class="ltr-inline">-0.26°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GEM: 0% | GFS: 1% | ICON: 99%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>9</td><td><b>Houston</b> 🇺🇸</td><td><span class="form-badge form-stable">✅ باثبات (52.6%)</span></td><td class="ltr-inline"><b>52.6%</b></td><td class="ltr-inline">89.5%</td><td class="ltr-inline">1.31°F</td><td class="ltr-inline">+0.08°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 0% | GFS: 1% | GEM: 0% | ICON: 99%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>10</td><td><b>Hong Kong</b></td><td><span class="form-badge form-stable">✅ باثبات (50%)</span></td><td class="ltr-inline"><b>50%</b></td><td class="ltr-inline">88.9%</td><td class="ltr-inline">0.6°C</td><td class="ltr-inline">+0.16°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 0% | GEM: 0% | JMA: 1% | ICON: 97%</td><td><span class="gate-badge" title="نجات هوشمند BMA (اعتبارسنجی ۱۴ روزه: خطا از 0.8° به 0.65° کاهش یافت)" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span></td></tr><tr><td>11</td><td><b>Los Angeles</b> 🇺🇸</td><td><span class="form-badge form-stable">✅ باثبات (47.4%)</span></td><td class="ltr-inline"><b>47.4%</b></td><td class="ltr-inline">84.2%</td><td class="ltr-inline">1.29°F</td><td class="ltr-inline">+0.26°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 33% | GFS: 3% | GEM: 31% | ICON: 34%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>12</td><td><b>Seattle</b> 🇺🇸</td><td><span class="form-badge form-stable">✅ باثبات (46.7%)</span></td><td class="ltr-inline"><b>46.7%</b></td><td class="ltr-inline">82.2%</td><td class="ltr-inline">1.45°F</td><td class="ltr-inline">+0.21°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 0% | GFS: 0% | GEM: 0% | ICON: 99%</td><td><span class="gate-badge" title="وزن‌دهی هوشمند زیرمدل‌ها (برترین مدل اخیر: ICON با خطای 0.68°)" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span></td></tr><tr><td>13</td><td><b>New York</b> 🇺🇸</td><td><span class="form-badge form-stable">✅ باثبات (46.2%)</span></td><td class="ltr-inline"><b>46.2%</b></td><td class="ltr-inline">76.9%</td><td class="ltr-inline">1.49°F</td><td class="ltr-inline">-0.05°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 1% | GEM: 1% | ICON: 98%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>14</td><td><b>Munich</b></td><td><span class="form-badge form-cold_drop">⚠️ افت اخیر (45.9% vs 81.6% قدیم)</span></td><td class="ltr-inline"><b>45.9%</b></td><td class="ltr-inline">81.1%</td><td class="ltr-inline">0.69°C</td><td class="ltr-inline">+0.03°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 0% | GEM: 1% | ICON_EU: 1% | METEOFRANCE: 2% | ICON: 96%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>15</td><td><b>Tokyo</b></td><td><span class="form-badge form-stable">✅ باثبات (43.8%)</span></td><td class="ltr-inline"><b>43.8%</b></td><td class="ltr-inline">78.1%</td><td class="ltr-inline">0.71°C</td><td class="ltr-inline">-0.05°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 66% | GFS: 27% | GEM: 7%</td><td><span class="gate-badge" title="کالیبراسیون فعلی دقیق و سودده است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>16</td><td><b>Denver</b> 🇺🇸</td><td><span class="form-badge form-stable">✅ باثبات (43.6%)</span></td><td class="ltr-inline"><b>43.6%</b></td><td class="ltr-inline">74.5%</td><td class="ltr-inline">1.61°F</td><td class="ltr-inline">-0.23°F</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 40% | GFS: 43% | GEM: 4% | ICON: 14%</td><td><span class="gate-badge" title="نجات هوشمند BMA (اعتبارسنجی ۱۴ روزه: خطا از 2.08° به 1.78° کاهش یافت)" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span></td></tr><tr><td>17</td><td><b>Cape Town</b></td><td><span class="form-badge form-weak">❄️ ضعیف (40.8%)</span></td><td class="ltr-inline"><b>40.8%</b></td><td class="ltr-inline">73.5%</td><td class="ltr-inline">1.08°C</td><td class="ltr-inline">+0.07°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 5% | GFS: 52% | GEM: 43%</td><td><span class="gate-badge" title="نجات هوشمند BMA (اعتبارسنجی ۱۴ روزه: خطا از 1.04° به 0.86° کاهش یافت)" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span></td></tr><tr><td>18</td><td><b>Seoul</b></td><td><span class="form-badge form-weak">❄️ ضعیف (40.6%)</span></td><td class="ltr-inline"><b>40.6%</b></td><td class="ltr-inline">84.4%</td><td class="ltr-inline">0.7°C</td><td class="ltr-inline">+0.35°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 49% | GFS: 51% | GEM: 0%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>19</td><td><b>Madrid</b></td><td><span class="form-badge form-cold_drop">⚠️ افت اخیر (37.8% vs 85% قدیم)</span></td><td class="ltr-inline"><b>37.8%</b></td><td class="ltr-inline">75.7%</td><td class="ltr-inline">0.72°C</td><td class="ltr-inline">+0.11°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 48% | GFS: 0% | GEM: 1% | ICON_EU: 5% | ICON: 41% | METEOFRANCE: 5%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>20</td><td><b>Jeddah</b></td><td><span class="form-badge form-weak">❄️ ضعیف (37.1%)</span></td><td class="ltr-inline"><b>37.1%</b></td><td class="ltr-inline">77.1%</td><td class="ltr-inline">0.79°C</td><td class="ltr-inline">+0.25°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 26% | GFS: 75% | GEM: 0%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>21</td><td><b>Milan</b></td><td><span class="form-badge form-weak">❄️ ضعیف (36.8%)</span></td><td class="ltr-inline"><b>36.8%</b></td><td class="ltr-inline">76.3%</td><td class="ltr-inline">0.88°C</td><td class="ltr-inline">-0.05°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 0% | GEM: 0% | ICON_EU: 8% | ICON: 82% | METEOFRANCE: 8%</td><td><span class="gate-badge" title="نجات هوشمند BMA (اعتبارسنجی ۱۴ روزه: خطا از 0.95° به 0.8° کاهش یافت)" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span></td></tr><tr><td>22</td><td><b>Buenos Aires</b></td><td><span class="form-badge form-weak">❄️ ضعیف (34.8%)</span></td><td class="ltr-inline"><b>34.8%</b></td><td class="ltr-inline">60.9%</td><td class="ltr-inline">1.04°C</td><td class="ltr-inline">+0.05°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 9% | GFS: 1% | GEM: 9% | ICON: 82%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>23</td><td><b>Shanghai</b></td><td><span class="form-badge form-weak">❄️ ضعیف (34.4%)</span></td><td class="ltr-inline"><b>34.4%</b></td><td class="ltr-inline">87.5%</td><td class="ltr-inline">0.73°C</td><td class="ltr-inline">+0.25°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 90% | GFS: 9% | GEM: 1%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>24</td><td><b>Tel Aviv</b></td><td><span class="form-badge form-weak">❄️ ضعیف (33.3%)</span></td><td class="ltr-inline"><b>33.3%</b></td><td class="ltr-inline">86.1%</td><td class="ltr-inline">0.72°C</td><td class="ltr-inline">+0.3°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 9% | GFS: 1% | GEM: 0% | ICON: 89% | METEOFRANCE: 1%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>25</td><td><b>Toronto</b></td><td><span class="form-badge form-cold_drop">⚠️ افت اخیر (30.8% vs 53.8% قدیم)</span></td><td class="ltr-inline"><b>30.8%</b></td><td class="ltr-inline">82.1%</td><td class="ltr-inline">0.86°C</td><td class="ltr-inline">+0.1°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 1% | GEM: 1% | ICON: 97%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>26</td><td><b>Paris</b></td><td><span class="form-badge form-cold_drop">⚠️ افت اخیر (29.7% vs 83.9% قدیم)</span></td><td class="ltr-inline"><b>29.7%</b></td><td class="ltr-inline">75.7%</td><td class="ltr-inline">0.89°C</td><td class="ltr-inline">-0.08°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 1% | GEM: 0% | ICON_EU: 1% | ICON: 30% | METEOFRANCE: 67%</td><td><span class="gate-badge" title="نجات هوشمند BMA (اعتبارسنجی ۱۴ روزه: خطا از 0.73° به 0.63° کاهش یافت)" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span></td></tr><tr><td>27</td><td><b>Kuala Lumpur</b></td><td><span class="form-badge form-cold_drop">⚠️ افت اخیر (22.6% vs 78.2% قدیم)</span></td><td class="ltr-inline"><b>22.6%</b></td><td class="ltr-inline">58.1%</td><td class="ltr-inline">1.24°C</td><td class="ltr-inline">+0.52°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 21% | GFS: 57% | GEM: 22%</td><td><span class="gate-badge" title="کالیبراسیون ژئوفیزیکی ایستگاه و تک‌بودجه‌ای (Single-Budget EWMA) فعال است" style="background:var(--green-bg);color:var(--green);border-color:#16a34a44">✅ کالیبره سودمند</span></td></tr><tr><td>28</td><td><b>Mexico City</b></td><td><span class="form-badge form-cold_drop">⚠️ افت اخیر (21.1% vs 42.6% قدیم)</span></td><td class="ltr-inline"><b>21.1%</b></td><td class="ltr-inline">60.5%</td><td class="ltr-inline">1.07°C</td><td class="ltr-inline">+0.21°C</td><td class="ltr-inline" style="font-size:11.5px">ECMWF: 1% | GFS: 0% | GEM: 0% | ICON: 99%</td><td><span class="gate-badge" title="نجات هوشمند BMA (اعتبارسنجی ۱۴ روزه: خطا از 1.23° به 1.09° کاهش یافت)" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44">⚖️ ترکیب نجات‌بخش زیرمدل‌ها (BMA)</span></td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+(function() {
+  var host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+  var proto = (window.location && window.location.protocol) ? window.location.protocol.toLowerCase() : '';
+  if (host.indexOf('github.io') !== -1 || proto === 'file:') {
+    var link = document.getElementById('strategyDailyReportLink');
+    if (link) {
+      link.href = 'lock_history.csv';
+      link.setAttribute('download', 'lock_history.csv');
+      link.textContent = '⬇ دانلود تاریخچه معاملات (CSV)';
+    }
+  }
+})();
+</script>
+</body>
+</html>
