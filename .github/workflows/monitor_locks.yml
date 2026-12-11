@@ -1,22 +1,102 @@
 # مسیر واقعی: .github/workflows/monitor_locks.yml
-# پایش ۱۰ دقیقه‌ای قفل‌ها، قیمت‌ها، قفل سود پلکانی (Profit Ratchet) و انتشار داشبورد با موتور TypeScript/Node.js
+# پایش ۱۰ دقیقه‌ای قفل‌ها (تریگر اصلی: cron-job.org) + نگهبان اضطراری خاموش در صورت قطع چندین نوبت متوالی کرون‌جاب خارجی
 
 name: WeatherBet - اسکن ۱۰ دقیقه‌ای قفل‌ها
 
 on:
+  schedule:
+    - cron: "*/30 * * * *"
   workflow_dispatch: {}
 
 permissions:
   contents: write
   actions: write
-
-concurrency:
-  group: weatherbot-data-writer
-  cancel-in-progress: false
+  issues: write
 
 jobs:
-  monitor:
+  watchdog:
     runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.gate.outputs.should_run }}
+      is_backup: ${{ steps.gate.outputs.is_backup }}
+      gap_minutes: ${{ steps.gate.outputs.gap_minutes }}
+    steps:
+      - name: بررسی سلامت کرون‌جاب خارجی (در صورت فعال‌بودن cron-job.org، تایمر داخلی کاملاً رد می‌شود)
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "is_backup=false" >> "$GITHUB_OUTPUT"
+            echo "gap_minutes=0" >> "$GITHUB_OUTPUT"
+            echo "اجرای مستقیم (${EVENT_NAME}) -- ادامه بدون محدودیت."
+            exit 0
+          fi
+
+          # در حالت تایمر داخلی (schedule): فقط اگر بیش از ۳۵ دقیقه (بیش از ۳ نوبت ۱۰ دقیقه‌ای) هیچ اجرای واقعی از cron-job.org یا اسکن قفل‌ها انجام نشده باشد اجرا شو!
+          # نکته حیاتی: اجراهای schedule که توسط همین watchdog رد می‌شوند در گیت‌هاب conclusion=success می‌گیرند؛
+          # بنابراین هرگز نباید روی scheduleهای ردشده حساب کرد! فقط workflow_dispatch موفق و آخرین کامیت واقعی data/last_price_status.txt ملاک است.
+          RUNS=$(gh run list --workflow monitor_locks.yml --limit 25 --json createdAt,conclusion,status,event) || {
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "is_backup=false" >> "$GITHUB_OUTPUT"
+            echo "gap_minutes=0" >> "$GITHUB_OUTPUT"
+            echo "::warning::نشد سابقه اجراها را بخوانم -- برای جلوگیری از پیام اضافه، این نوبت رد شد."
+            exit 0
+          }
+
+          ACTIVE_DISPATCH=$(echo "$RUNS" | jq '[.[] | select(.event == "workflow_dispatch" and .status != "completed")] | length')
+          if [ "$ACTIVE_DISPATCH" -gt 0 ]; then
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "is_backup=false" >> "$GITHUB_OUTPUT"
+            echo "gap_minutes=0" >> "$GITHUB_OUTPUT"
+            echo "یک اجرای workflow_dispatch در حال اجراست -- نیازی به پشتیبان نیست."
+            exit 0
+          fi
+
+          LAST_DISPATCH=$(echo "$RUNS" | jq -r '[.[] | select(.event == "workflow_dispatch" and .conclusion == "success")][0].createdAt // empty')
+          LAST_COMMIT=$(gh api "repos/${GH_REPO}/commits?path=data/last_price_status.txt&per_page=1" --jq '.[0].commit.committer.date // empty' 2>/dev/null || true)
+
+          # جدیدترین زمان واقعی بین آخرین workflow_dispatch موفق و آخرین کامیت واقعی فایل وضعیت قفل‌ها
+          AGE_MIN=$(jq -n --arg d "$LAST_DISPATCH" --arg c "$LAST_COMMIT" '
+            [($d | select(length > 0) | fromdateiso8601), ($c | select(length > 0) | fromdateiso8601)] as $ts
+            | if ($ts | length) == 0 then 999
+              else ((now - ($ts | max)) / 60) | floor
+              end
+          ')
+
+          DISPATCH_AGE_MIN=$(jq -n --arg d "$LAST_DISPATCH" '
+            if ($d | length) == 0 then 999
+            else ((now - ($d | fromdateiso8601)) / 60) | floor
+            end
+          ')
+          echo "فاصله از آخرین اجرای واقعی monitor: ${AGE_MIN} دقیقه (آخرین workflow_dispatch: ${DISPATCH_AGE_MIN} دقیقه پیش)"
+
+          if [ "$AGE_MIN" -lt 35 ]; then
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "is_backup=false" >> "$GITHUB_OUTPUT"
+            echo "gap_minutes=${DISPATCH_AGE_MIN}" >> "$GITHUB_OUTPUT"
+            echo "اسکن اخیر سالم است (${AGE_MIN} دقیقه پیش) -- پشتیبان داخلی اجرا نمی‌شود."
+            exit 0
+          fi
+
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+          echo "is_backup=true" >> "$GITHUB_OUTPUT"
+          echo "gap_minutes=${DISPATCH_AGE_MIN}" >> "$GITHUB_OUTPUT"
+          echo "::notice::کرون‌جاب خارجی حدود ${DISPATCH_AGE_MIN} دقیقه است اجرا نشده (آخرین به‌روزرسانی واقعی: ${AGE_MIN} دقیقه پیش) -- فعال‌سازی پشتیبان اضطراری گیت‌هاب."
+
+  monitor:
+    needs: [watchdog]
+    if: ${{ needs.watchdog.outputs.should_run == 'true' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: weatherbot-data-writer
+      cancel-in-progress: false
+    outputs:
+      dashboard_file: ${{ steps.run_monitor.outputs.dashboard_file }}
+      pushed_sha: ${{ steps.run_monitor.outputs.pushed_sha }}
     steps:
       - name: دریافت کد پروژه
         uses: actions/checkout@v4
@@ -35,9 +115,12 @@ jobs:
           fi
 
       - name: اجرای اسکن سبک ۱۰ دقیقه‌ای (قیمت پنل و قفل‌ها) و انتشار امن (با بازسازی کامل از روی آخرین نسخه در هر تلاش)
+        id: run_monitor
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           git config user.name "weatherbot-ci"
           git config user.email "ci@users.noreply.github.com"
@@ -59,7 +142,9 @@ jobs:
             DASHBOARD_FILE="simple-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${i}.html"
             cp simple.html "docs/${DASHBOARD_FILE}"
             cp simple.html docs/simple.html
+            cp simple.html docs/index.html
             cp data/lock_history.csv docs/lock_history.csv || echo "هنوز CSV ای وجود ندارد"
+            cp data/accuracy_report.csv docs/accuracy_report.csv 2>/dev/null || true
 
             touch docs/.nojekyll
 
@@ -95,88 +180,23 @@ jobs:
             exit 1
           fi
 
-          echo "DASHBOARD_FILE=${DASHBOARD_FILE}" >> "$GITHUB_ENV"
+          echo "dashboard_file=${DASHBOARD_FILE}" >> "$GITHUB_OUTPUT"
+          echo "pushed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: شبکهٔ ایمنی -- جبران اسکن ۳ساعته/روزانهٔ کنسل‌شده یا ناموفق
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          REF="${{ github.ref_name }}"
+  notify:
+    needs: [watchdog, monitor]
+    if: ${{ !cancelled() && needs.watchdog.outputs.should_run == 'true' && needs.monitor.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: دریافت آخرین وضعیت قفل‌ها برای تلگرام
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.monitor.outputs.pushed_sha || github.ref_name }}
 
-          notify() {
-            if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
-              curl -s -m 15 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-                --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-                --data-urlencode "text=$1" > /dev/null || true
-            fi
-          }
-
-          rescue() {
-            WF="$1"; MAX_SECONDS="$2"; RETRY_FAILED="$3"; MAX_FAILS="$4"; LABEL="$5"
-
-            RUNS=$(gh run list --workflow "$WF" --limit 20 --json createdAt,updatedAt,conclusion,status) || {
-              echo "::warning::نشد وضعیت $WF را بخوانم -- این بار بررسی رد شد."
-              return 0
-            }
-
-            ACTIVE=$(echo "$RUNS" | jq '[.[] | select(.status != "completed")] | length')
-            if [ "$ACTIVE" -gt 0 ]; then
-              echo "$WF در صف یا در حال اجراست -- نیازی به جبران نیست."
-              return 0
-            fi
-
-            VALID=$(echo "$RUNS" | jq -c '[.[] | select(.conclusion != "cancelled" and .conclusion != "skipped")]')
-            LAST=$(echo "$VALID" | jq -c '.[0] // empty')
-
-            if [ -z "$LAST" ]; then
-              echo "::notice::هیچ اجرای معتبری برای $WF پیدا نشد -- درخواست اجرا."
-              gh workflow run "$WF" --ref "$REF" || echo "::warning::درخواست اجرای $WF ناموفق بود."
-              return 0
-            fi
-
-            AGE=$(echo "$LAST" | jq '(now - (.createdAt | fromdateiso8601)) | floor')
-            DONE_AGE=$(echo "$LAST" | jq '(now - (.updatedAt | fromdateiso8601)) | floor')
-            CONCLUSION=$(echo "$LAST" | jq -r '.conclusion')
-
-            if [ "$AGE" -ge "$MAX_SECONDS" ]; then
-              echo "::notice::آخرین اجرای معتبر $WF قدیمی است (${AGE}s) -- احتمالاً کنسل شده؛ درخواست اجرا."
-              gh workflow run "$WF" --ref "$REF" || echo "::warning::درخواست اجرای $WF ناموفق بود."
-              return 0
-            fi
-
-            if [ "$CONCLUSION" = "success" ]; then
-              echo "$WF اخیراً موفق اجرا شده -- نیازی به جبران نیست."
-              return 0
-            fi
-
-            FAILS=$(echo "$VALID" | jq '(map(.conclusion == "success") | index(true)) as $i | if $i == null then length else $i end')
-
-            if [ "$RETRY_FAILED" = "true" ] && [ "$FAILS" -lt "$MAX_FAILS" ]; then
-              echo "::notice::$WF ناموفق بود (شکست پیاپی: $FAILS از $MAX_FAILS) -- تلاش مجدد خودکار."
-              if gh workflow run "$WF" --ref "$REF"; then
-                notify "🔁 ${LABEL} ناموفق بود (شکست پیاپی: ${FAILS}) -- تلاش مجدد خودکار درخواست شد."
-              fi
-              return 0
-            fi
-
-            if [ "$DONE_AGE" -lt 1500 ]; then
-              notify "⚠️ ${LABEL} ناموفق بود (شکست پیاپی: ${FAILS}) و تلاش خودکار انجام نمی‌شود. لطفاً لاگ Actions را بررسی کنید."
-            fi
-            echo "::warning::$WF ناموفق است و تلاش خودکار انجام نمی‌شود."
-          }
-
-          rescue heartbeat_dashboard_link.yml 12600 true 3 "اسکن ۳ساعته"
-          rescue scan_daily.yml 93600 false 1 "اسکن روزانه"
-
-      - name: انتظار برای انتشار واقعی نسخهٔ یکتا در GitHub Pages (با تشخیص خودکار نام مخزن و پوشهٔ Pages)
+      - name: انتظار برای انتشار واقعی نسخهٔ یکتا در GitHub Pages (خارج از قفل concurrency)
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
-          DASHBOARD_FILE: ${{ env.DASHBOARD_FILE }}
+          DASHBOARD_FILE: ${{ needs.monitor.outputs.dashboard_file }}
         run: |
           OWNER="${GITHUB_REPOSITORY%%/*}"
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
@@ -213,14 +233,16 @@ jobs:
           echo "PAGES_READY=false" >> "$GITHUB_ENV"
           exit 0
 
-      - name: ارسال یک پیام واحد (وضعیت + لینک تازه) -- همیشه
+      - name: ارسال یک پیام واحد (وضعیت + لینک تازه + هشدار احتمالی قطع کرون‌جاب خارجی)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          DASHBOARD_FILE: ${{ env.DASHBOARD_FILE }}
+          DASHBOARD_FILE: ${{ needs.monitor.outputs.dashboard_file }}
           FINAL_DASHBOARD_URL: ${{ env.FINAL_DASHBOARD_URL }}
           PAGES_READY: ${{ env.PAGES_READY }}
+          IS_BACKUP: ${{ needs.watchdog.outputs.is_backup }}
+          GAP_MINUTES: ${{ needs.watchdog.outputs.gap_minutes }}
         run: |
           node - <<'JS'
           const fs = require('node:fs');
@@ -240,6 +262,10 @@ jobs:
           }
 
           let text = `${body}\n\n🔗 داشبورد به‌روز:\n${link}`;
+          if (process.env.IS_BACKUP === 'true') {
+            const gap = process.env.GAP_MINUTES || '35+';
+            text += `\n\n⚠️ <b>هشدار کرون‌جاب خارجی:</b> حدود ${gap} دقیقه است که cron-job.org چند نوبت متوالی اجرا نشده؛ این گزارش توسط پشتیبان اضطراری گیت‌هاب ارسال شد. لطفاً وضعیت پنل cron-job.org را بررسی کنید.`;
+          }
           if (process.env.PAGES_READY === 'false') {
             text += '\n\n⏳ انتشار GitHub Pages کند است — اگر لینک باز نشد چند دقیقه بعد دوباره امتحان کنید.';
           }
@@ -263,3 +289,95 @@ jobs:
             }
           })();
           JS
+
+      - name: شبکهٔ ایمنی -- جبران حداکثر یک اسکن جاافتاده (بدون برخورد concurrency)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          REF="${{ github.ref_name }}"
+          DISPATCHED=false
+
+          notify() {
+            if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+              curl -s -m 15 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+                --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+                --data-urlencode "text=$1" > /dev/null || true
+            fi
+          }
+
+          rescue() {
+            if [ "$DISPATCHED" = "true" ]; then
+              echo "یک ورک‌فلو در همین نوبت درخواست شده -- برای جلوگیری از کنسل‌شدن صف concurrency، بررسی بعدی به نوبت بعد موکول شد."
+              return 0
+            fi
+
+            WF="$1"; MAX_SECONDS="$2"; RETRY_FAILED="$3"; MAX_FAILS="$4"; LABEL="$5"
+
+            RUNS=$(gh run list --workflow "$WF" --limit 20 --json createdAt,updatedAt,conclusion,status) || {
+              echo "::warning::نشد وضعیت $WF را بخوانم -- این بار بررسی رد شد."
+              return 0
+            }
+
+            ACTIVE=$(echo "$RUNS" | jq '[.[] | select(.status != "completed")] | length')
+            if [ "$ACTIVE" -gt 0 ]; then
+              echo "$WF در صف یا در حال اجراست -- نیازی به جبران نیست."
+              return 0
+            fi
+
+            VALID=$(echo "$RUNS" | jq -c '[.[] | select(.conclusion != "cancelled" and .conclusion != "skipped")]')
+            LAST=$(echo "$VALID" | jq -c '.[0] // empty')
+
+            if [ -z "$LAST" ]; then
+              echo "::notice::هیچ اجرای معتبری برای $WF پیدا نشد -- درخواست اجرا."
+              if gh workflow run "$WF" --ref "$REF"; then
+                DISPATCHED=true
+              else
+                echo "::warning::درخواست اجرای $WF ناموفق بود."
+              fi
+              return 0
+            fi
+
+            AGE=$(echo "$LAST" | jq '(now - (.createdAt | fromdateiso8601)) | floor')
+            DONE_AGE=$(echo "$LAST" | jq '(now - (.updatedAt | fromdateiso8601)) | floor')
+            CONCLUSION=$(echo "$LAST" | jq -r '.conclusion')
+
+            if [ "$AGE" -ge "$MAX_SECONDS" ]; then
+              echo "::notice::آخرین اجرای معتبر $WF قدیمی است (${AGE}s) -- درخواست جبران."
+              if gh workflow run "$WF" --ref "$REF"; then
+                DISPATCHED=true
+              else
+                echo "::warning::درخواست اجرای $WF ناموفق بود."
+              fi
+              return 0
+            fi
+
+            if [ "$CONCLUSION" = "success" ]; then
+              echo "$WF اخیراً موفق اجرا شده -- نیازی به جبران نیست."
+              return 0
+            fi
+
+            FAILS=$(echo "$VALID" | jq '(map(.conclusion == "success") | index(true)) as $i | if $i == null then length else $i end')
+
+            if [ "$RETRY_FAILED" = "true" ] && [ "$FAILS" -lt "$MAX_FAILS" ]; then
+              echo "::notice::$WF ناموفق بود (شکست پیاپی: $FAILS از $MAX_FAILS) -- تلاش مجدد خودکار."
+              if gh workflow run "$WF" --ref "$REF"; then
+                DISPATCHED=true
+                notify "🔁 ${LABEL} ناموفق بود (شکست پیاپی: ${FAILS}) -- تلاش مجدد خودکار درخواست شد."
+              fi
+              return 0
+            fi
+
+            if [ "$DONE_AGE" -lt 1500 ]; then
+              notify "⚠️ ${LABEL} ناموفق بود (شکست پیاپی: ${FAILS}) و تلاش خودکار انجام نمی‌شود. لطفاً لاگ Actions را بررسی کنید."
+            fi
+            echo "::warning::$WF ناموفق است و تلاش خودکار انجام نمی‌شود."
+          }
+
+          # اولویت با اسکن روزانه اگر بیش از ۲۶ ساعت گذشته باشد، وگرنه اسکن ۳ساعته اگر بیش از ۳.۵ ساعت گذشته باشد
+          rescue scan_daily.yml 93600 false 1 "اسکن روزانه"
+          rescue heartbeat_dashboard_link.yml 12600 true 3 "اسکن ۳ساعته"

@@ -1,5 +1,13 @@
-import { buildPolymarketUrl, formatIranDateTime, getCityName, localDayStatus, LOCATIONS } from './locations';
-import { toCents } from './calibrationEngine';
+import {
+  buildPolymarketUrl,
+  formatIranDate,
+  formatIranDateTime,
+  getCityName,
+  getIranHour,
+  localDayStatus,
+  LOCATIONS,
+} from './locations';
+import { calcCentConsistentPct, CLOSED_LOCK_STATUSES, toCents } from './calibrationEngine';
 
 export interface ActiveLockTelegramItem {
   city: string;
@@ -196,7 +204,7 @@ export function buildLockMonitorTelegramMessage(params: {
       const pricePart = exitC != null ? ` | ${entryC ?? '-'}¢ → ${exitC}¢ (${pctStr})` : '';
       return `${c.icon} ${c.reasonTag}: <a href="${link}">${cityName}</a> (${c.date}) ${c.bucketLabel}${sideTag}${pricePart}`;
     });
-    parts.push('', '🔔 <b>خروج‌های انجام‌شده در این اسکن:</b>', ...closedLines);
+    parts.push('', '🔔 <b>قفل‌های بسته‌شده از آخرین بررسی:</b>', ...closedLines);
   }
 
   const maxItems = activeItems.filter((x) => x.marketType !== 'min');
@@ -217,3 +225,119 @@ export function buildLockMonitorTelegramMessage(params: {
 
   return parts.join('\n');
 }
+
+export interface NotifiableLockLike {
+  city: string;
+  date: string;
+  market_id: string;
+  market_type?: 'max' | 'min';
+  side?: 'YES' | 'NO' | string;
+  entry_price: number;
+  exit_price?: number | null;
+  outcome_pct?: number | null;
+  last_pct?: number | null;
+  status: string;
+  closed_at?: string | null;
+  latched_exit_reason?: string | null;
+  notified_close?: boolean;
+}
+
+const CLOSED_REASON_META: Record<string, { tag: string; icon: string }> = {
+  closed_manual: { tag: 'خروج دستی', icon: '🔓' },
+  closed_resolved: { tag: 'تسویه بازار', icon: '🏁' },
+  closed_auto_tp: { tag: 'سیو سود خودکار (TP)', icon: '🎯' },
+  closed_auto_ratchet: { tag: 'قفل سود پلکانی', icon: '🔒' },
+  closed_auto_trailing: { tag: 'تریلینگ استاپ', icon: '📉' },
+  closed_auto_metar: { tag: 'خروج هوشمند METAR', icon: '🌡️' },
+  closed_auto_sl: { tag: 'حد ضرر خودکار (SL)', icon: '🛑' },
+};
+
+const RECENT_UNFLAGGED_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Collects closed locks (including manual unlocks done via GitHub Issues or dashboard API)
+ * that have not yet been reported in a 10-minute Telegram monitoring message, and marks
+ * them `notified_close = true` in place.
+ *
+ * Safeguard: legacy historical locks without a `notified_close` flag older than 24h are
+ * silently marked `notified_close = true` so they never spam Telegram.
+ */
+export function collectUnnotifiedClosedLocks<T extends NotifiableLockLike>(params: {
+  locks: T[];
+  now: Date;
+  resolveBucketLabel: (lock: T) => string;
+}): ClosedLockTelegramItem[] {
+  const { locks, now, resolveBucketLabel } = params;
+  const nowMs = now.getTime();
+  const items: ClosedLockTelegramItem[] = [];
+
+  for (const lock of locks) {
+    if (!CLOSED_LOCK_STATUSES.has(lock.status)) continue;
+    if (lock.notified_close === true) continue;
+
+    const closedMs = lock.closed_at ? Date.parse(lock.closed_at) : NaN;
+    const isRecentLegacy =
+      lock.notified_close == null &&
+      Number.isFinite(closedMs) &&
+      nowMs - closedMs >= 0 &&
+      nowMs - closedMs <= RECENT_UNFLAGGED_WINDOW_MS;
+
+    const shouldNotify = lock.notified_close === false || isRecentLegacy;
+    lock.notified_close = true;
+
+    if (!shouldNotify) continue;
+
+    const mtype: 'max' | 'min' = lock.market_type === 'min' ? 'min' : 'max';
+    const side: 'YES' | 'NO' = lock.side === 'NO' ? 'NO' : 'YES';
+    const exitPrice = lock.exit_price != null ? Number(lock.exit_price) : null;
+    const calc = exitPrice != null ? calcCentConsistentPct(lock.entry_price, exitPrice) : { pct: lock.outcome_pct ?? lock.last_pct ?? null };
+    const meta =
+      lock.latched_exit_reason === 'PROFIT_RATCHET'
+        ? CLOSED_REASON_META.closed_auto_ratchet
+        : CLOSED_REASON_META[lock.status] || { tag: 'خروج دستی', icon: '🔓' };
+
+    items.push({
+      city: lock.city,
+      date: lock.date,
+      marketType: mtype,
+      side,
+      bucketLabel: resolveBucketLabel(lock),
+      entryPrice: lock.entry_price,
+      exitPrice,
+      pct: calc.pct ?? null,
+      reasonTag: meta.tag,
+      icon: meta.icon,
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Determines the intended Iran calendar date (YYYY-MM-DD) for the nightly daily report.
+ * GitHub Actions `schedule` cron (`17 20 * * *` = 23:47 Tehran) frequently fires 2–14 hours
+ * late (next morning/afternoon Tehran time). When that happens, reporting "today" produces an
+ * empty morning report and skips the entire day that just finished.
+ * - Explicit `YYYY-MM-DD` override is always respected.
+ * - On scheduled runs: Tehran hour < 18 => report yesterday (the day that just finished).
+ * - On manual/unscheduled runs: Tehran hour < 6 (just after midnight) => report yesterday; otherwise today.
+ */
+export function resolveDailyReportDate(params: {
+  now: Date;
+  explicitDate?: string | null;
+  isScheduled?: boolean;
+}): string {
+  const { now, explicitDate, isScheduled = false } = params;
+  const trimmed = String(explicitDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  const iranHour = getIranHour(now);
+  const cutoffHour = isScheduled ? 18 : 6;
+  if (iranHour < cutoffHour) {
+    return formatIranDate(new Date(now.getTime() - 86_400_000));
+  }
+  return formatIranDate(now);
+}
+

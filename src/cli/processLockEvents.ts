@@ -1,13 +1,71 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fetchLiveOrderbookL2 } from '../lib/clobOrderbookService';
 import { dataStore } from '../lib/dataStore';
 
-interface GitHubIssue {
+import { EntryOrderType } from '../lib/autoExitEngine';
+
+export interface GitHubIssue {
+  id?: number;
   number: number;
   title: string;
   body: string | null;
   state: string;
+  pull_request?: unknown;
+  author_association?: string;
+  user?: { login?: string };
+}
+
+const AUTHORIZED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+
+/**
+ * Security gate matching original lock_manager.py (`_is_authorized_issue_author`):
+ * On public repositories, ONLY the repository owner, collaborators/members, or explicitly
+ * allow-listed GitHub usernames can create/edit/unlock trading positions via Issues.
+ */
+export function isAuthorizedIssueAuthor(
+  issue: Pick<GitHubIssue, 'user' | 'author_association' | 'pull_request'>,
+  repo: string,
+  extraAuthorizedUsersEnv = '',
+): boolean {
+  if (issue.pull_request) return false;
+  const assoc = String(issue.author_association || '').trim().toUpperCase();
+  if (AUTHORIZED_ASSOCIATIONS.has(assoc)) return true;
+
+  const login = String(issue.user?.login || '').trim().toLowerCase();
+  if (!login) return false;
+
+  const repoOwner = String(repo || '').split('/')[0]?.trim().toLowerCase() || '';
+  if (repoOwner && login === repoOwner) return true;
+
+  const extraSet = new Set(
+    extraAuthorizedUsersEnv
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return extraSet.has(login);
+}
+
+/**
+ * Validates lock identifiers against strict whitelists to prevent malformed/injected payloads.
+ */
+export function validateLockIdentifiers(
+  city: string,
+  date: string,
+  marketId: string,
+): { valid: boolean; error?: string } {
+  if (!/^[a-z0-9-]{2,40}$/.test(city)) {
+    return { valid: false, error: `شناسه شهر نامعتبر است: ${city || '(خالی)'}` };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { valid: false, error: `فرمت تاریخ نامعتبر است: ${date || '(خالی)'}` };
+  }
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(marketId)) {
+    return { valid: false, error: `شناسه بازار نامعتبر است: ${marketId || '(خالی)'}` };
+  }
+  return { valid: true };
 }
 
 export function parseIssuePayload(body: string): Record<string, unknown> {
@@ -96,7 +154,18 @@ export async function processLockIssuesMain(): Promise<void> {
   const issues = (await res.json()) as GitHubIssue[];
   let processed = 0;
 
+  const processedIssueIds = new Set<number>(
+    dataStore
+      .getLocks()
+      .map((l) => Number(l.issue_id || 0))
+      .filter((id) => Number.isFinite(id) && id > 0),
+  );
+  const extraAuthUsers = process.env.EXTRA_AUTHORIZED_USERS || '';
+
   for (const issue of issues) {
+    // GitHub's /issues endpoint also returns Pull Requests — always skip PRs!
+    if (issue.pull_request) continue;
+
     const title = (issue.title || '').trim();
     const upperTitle = title.toUpperCase();
     const isUnlock = upperTitle.startsWith('UNLOCK') || upperTitle.includes('[UNLOCK]');
@@ -105,14 +174,89 @@ export async function processLockIssuesMain(): Promise<void> {
 
     if (!isLock && !isUnlock && !isEdit) continue;
 
+    // Security check: prevent strangers on a public repo from injecting/closing locks
+    if (!isAuthorizedIssueAuthor(issue, repo, extraAuthUsers)) {
+      await commentAndCloseIssue(
+        repo,
+        issue.number,
+        token,
+        '⛔ درخواست رد شد: فقط مالک مخزن یا همکاران مجاز می‌توانند قفل‌ها را ثبت یا تغییر دهند.',
+      );
+      continue;
+    }
+
+    if (issue.id != null && processedIssueIds.has(issue.id)) {
+      await commentAndCloseIssue(repo, issue.number, token, 'ℹ️ این درخواست قبلاً پردازش شده است.');
+      continue;
+    }
+
     const payload = parseIssuePayload(issue.body || '');
+    const cityStr = String(payload.city || '').trim();
+    const dateStr = String(payload.date || '').trim();
+    const rawMid = String(payload.market_id || '').trim();
+    const marketIdStr = rawMid.includes('|') ? rawMid.split('|')[0] : rawMid;
+
+    const idCheck = validateLockIdentifiers(cityStr, dateStr, marketIdStr);
+    if (!idCheck.valid) {
+      await commentAndCloseIssue(repo, issue.number, token, `⚠️ ${idCheck.error}`);
+      continue;
+    }
+
     try {
       if (isUnlock) {
+        let liveExitPrice: number | undefined =
+          payload.exit_price != null && Number.isFinite(Number(payload.exit_price))
+            ? Number(payload.exit_price)
+            : undefined;
+
+        if (liveExitPrice == null) {
+          const openTarget = dataStore
+            .getLocks()
+            .find(
+              (l) =>
+                l.status === 'open' &&
+                l.city === cityStr &&
+                l.date === dateStr &&
+                String(l.market_id) === marketIdStr,
+            );
+          if (openTarget) {
+            const mtype: 'max' | 'min' = openTarget.market_type === 'min' ? 'min' : 'max';
+            const mkt = dataStore.getMarketByKey(cityStr, dateStr, mtype);
+            const bucket = mkt?.full_distribution?.find((b) => String(b.market_id) === marketIdStr);
+            const side: 'YES' | 'NO' = openTarget.side === 'NO' ? 'NO' : 'YES';
+            const tokenId = String(
+              openTarget.token_id || (side === 'NO' ? bucket?.no_token_id : bucket?.yes_token_id) || '',
+            ).trim();
+            const fallbackSidePrice =
+              bucket?.yes_price != null
+                ? side === 'NO'
+                  ? Number((1 - bucket.yes_price).toFixed(4))
+                  : bucket.yes_price
+                : (openTarget.last_price ?? openTarget.entry_price);
+            if (tokenId) {
+              try {
+                const ob = await fetchLiveOrderbookL2(tokenId, {
+                  bestBid: side === 'YES' ? (bucket?.best_bid ?? null) : null,
+                  bestAsk: side === 'YES' ? (bucket?.best_ask ?? null) : null,
+                  yesPrice: fallbackSidePrice,
+                });
+                const liveBid = ob.bestBid ?? ob.midPrice;
+                if (liveBid != null && Number.isFinite(liveBid)) {
+                  liveExitPrice = Number(liveBid.toFixed(4));
+                }
+              } catch {
+                // fall back to stored snapshot price inside unlockPosition
+              }
+            }
+          }
+        }
+
         const result = dataStore.unlockPosition({
-          city: String(payload.city || ''),
-          date: String(payload.date || ''),
-          market_id: String(payload.market_id || ''),
+          city: cityStr,
+          date: dateStr,
+          market_id: marketIdStr,
           market_type: payload.market_type ? String(payload.market_type) : undefined,
+          exit_price: liveExitPrice,
         });
         await commentAndCloseIssue(
           repo,
@@ -131,7 +275,60 @@ export async function processLockIssuesMain(): Promise<void> {
         );
         processed += 1;
       } else if (isLock) {
-        const result = dataStore.createLock(payload);
+        // Enrich IMMEDIATE_MARKETABLE locks with live CLOB entry quote (matching original lock_manager.py)
+        const side: 'YES' | 'NO' = String(payload.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+        const mtype: 'max' | 'min' = payload.market_type === 'min' ? 'min' : 'max';
+        const mkt = dataStore.getMarketByKey(cityStr, dateStr, mtype);
+        const bucket = mkt?.full_distribution?.find((b) => String(b.market_id) === marketIdStr);
+        const tokenId = String(
+          payload.token_id ||
+            (rawMid.includes('|') ? rawMid.split('|')[1] : '') ||
+            (side === 'NO' ? bucket?.no_token_id : bucket?.yes_token_id) ||
+            '',
+        ).trim();
+
+        const enrichedPayload: Record<string, unknown> = {
+          ...payload,
+          token_id: tokenId || payload.token_id,
+          issue_number: issue.number,
+          issue_id: issue.id,
+          repo,
+        };
+
+        const isConditionalLimit = payload.entry_order_type === EntryOrderType.CONDITIONAL_LIMIT_GTC;
+        if (!isConditionalLimit && tokenId) {
+          try {
+            const fallbackSidePrice =
+              bucket?.yes_price != null
+                ? side === 'NO'
+                  ? Number((1 - bucket.yes_price).toFixed(4))
+                  : bucket.yes_price
+                : Number(payload.price ?? 0.25);
+            const ob = await fetchLiveOrderbookL2(tokenId, {
+              bestBid: side === 'YES' ? (bucket?.best_bid ?? null) : null,
+              bestAsk: side === 'YES' ? (bucket?.best_ask ?? null) : null,
+              yesPrice: fallbackSidePrice,
+            });
+            if (ob.source === 'live_clob_l2') {
+              const liveEntry = ob.bestAsk ?? ob.midPrice;
+              if (liveEntry != null && Number.isFinite(liveEntry) && liveEntry > 0 && liveEntry < 1) {
+                // Only replace snapshot price if live quote is within reasonable bounds
+                if (payload.price == null || Math.abs(liveEntry - Number(payload.price)) <= 0.15) {
+                  enrichedPayload.price = Number(liveEntry.toFixed(4));
+                }
+              }
+              if (ob.midPrice != null) enrichedPayload.entry_mid = Number(ob.midPrice.toFixed(4));
+              if (ob.bestBid != null) enrichedPayload.entry_bid = Number(ob.bestBid.toFixed(4));
+            }
+          } catch {
+            // Non-fatal: keep payload.price from dashboard
+          }
+        }
+
+        const result = dataStore.createLock(enrichedPayload);
+        if (result.ok && issue.id != null) {
+          processedIssueIds.add(issue.id);
+        }
         await commentAndCloseIssue(
           repo,
           issue.number,

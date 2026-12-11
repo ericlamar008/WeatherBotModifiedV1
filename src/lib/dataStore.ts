@@ -47,6 +47,8 @@ import {
 
 export interface LockRecord {
   issue_number?: number;
+  issue_id?: number;
+  repo?: string;
   city: string;
   date: string;
   market_id: string;
@@ -100,6 +102,7 @@ export interface LockRecord {
   intraday_eliminated?: boolean;
   latched_exit_reason?: string | null;
   outcome_pct?: number | null;
+  notified_close?: boolean;
 }
 
 export interface HistoryRow {
@@ -235,18 +238,24 @@ export class WeatherDataStore {
 
     this.openMaxMarkets = this.allMaxMarkets
       .filter((m) => m.status === 'open' && m.full_distribution && m.full_distribution.length > 0)
-      .map((m) => attachHealth(enrichMarketWithSmartGate(m, this.profiles.get(`${m.city}|max`) ?? null)));
+      .map((m) => {
+        const enriched = attachHealth(enrichMarketWithSmartGate(m, this.profiles.get(`${m.city}|max`) ?? null));
+        this.marketByKey.set(`${enriched.city}|${enriched.date}|max`, enriched);
+        return enriched;
+      });
 
     this.openMinMarkets = this.allMinMarkets
       .filter((m) => m.status === 'open' && m.full_distribution && m.full_distribution.length > 0)
-      .map((m) =>
-        attachHealth(
+      .map((m) => {
+        const enriched = attachHealth(
           enrichMarketWithSmartGate(
             m,
             this.profiles.get(`${m.city}|min`) ?? this.profiles.get(`${m.city}|max`) ?? null,
           ),
-        ),
-      );
+        );
+        this.marketByKey.set(`${enriched.city}|${enriched.date}|min`, enriched);
+        return enriched;
+      });
 
     this.loaded = true;
   }
@@ -573,8 +582,34 @@ export class WeatherDataStore {
 
     const nowIso = new Date().toISOString();
     const maxIssue = this.locks.reduce((m, l) => Math.max(m, Number(l.issue_number || 0)), 0);
+    const explicitIssueNumber =
+      body.issue_number != null && Number.isFinite(Number(body.issue_number)) && Number(body.issue_number) > 0
+        ? Math.floor(Number(body.issue_number))
+        : maxIssue + 1;
+    const explicitIssueId =
+      body.issue_id != null && Number.isFinite(Number(body.issue_id)) && Number(body.issue_id) > 0
+        ? Math.floor(Number(body.issue_id))
+        : undefined;
+    const rawFairProb = bucketForGate?.smart_model_prob ?? bucketForGate?.model_prob ?? null;
+    const derivedFairCents =
+      body.model_fair_cents != null && Number.isFinite(Number(body.model_fair_cents))
+        ? Math.round(Number(body.model_fair_cents))
+        : rawFairProb != null
+          ? Math.round((side === 'NO' ? 1 - Number(rawFairProb) : Number(rawFairProb)) * 100)
+          : null;
+    const entryMidVal =
+      body.entry_mid != null && Number.isFinite(Number(body.entry_mid))
+        ? Number(Number(body.entry_mid).toFixed(4))
+        : null;
+    const entryBidVal =
+      body.entry_bid != null && Number.isFinite(Number(body.entry_bid))
+        ? Number(Number(body.entry_bid).toFixed(4))
+        : null;
+
     const lock: LockRecord = {
-      issue_number: maxIssue + 1,
+      issue_number: explicitIssueNumber,
+      ...(explicitIssueId != null ? { issue_id: explicitIssueId } : {}),
+      ...(typeof body.repo === 'string' && body.repo.trim() ? { repo: body.repo.trim() } : {}),
       city,
       date,
       market_id: marketId,
@@ -582,6 +617,9 @@ export class WeatherDataStore {
       token_id: tokenId,
       side,
       entry_price: Number(entryPrice.toFixed(4)),
+      entry_mid: entryMidVal,
+      entry_bid: entryBidVal,
+      model_fair_cents: derivedFairCents,
       entry_order_type: entryOrderType,
       limit_buy_price: entryOrderType === EntryOrderType.CONDITIONAL_LIMIT_GTC ? Number(entryPrice.toFixed(4)) : null,
       position_state:
@@ -751,8 +789,11 @@ export class WeatherDataStore {
     const mtype: 'max' | 'min' = target.market_type === 'min' ? 'min' : 'max';
     const mkt = this.getMarketByKey(city, date, mtype);
     const bucket = mkt?.full_distribution?.find((b) => String(b.market_id) === marketId);
+    const explicitExitRaw = body.exit_price != null && body.exit_price !== '' ? Number(body.exit_price) : null;
     let currentPrice = target.last_price ?? target.entry_price;
-    if (bucket?.yes_price != null) {
+    if (explicitExitRaw != null && Number.isFinite(explicitExitRaw) && explicitExitRaw >= 0 && explicitExitRaw <= 1) {
+      currentPrice = explicitExitRaw;
+    } else if (bucket?.yes_price != null) {
       currentPrice = target.side === 'NO' ? Number((1 - bucket.yes_price).toFixed(4)) : Number(bucket.yes_price);
     }
 
@@ -766,6 +807,7 @@ export class WeatherDataStore {
     target.closed_at = new Date().toISOString();
     target.close_reason = 'manual_unlock';
     target.latched_exit_reason = 'MANUAL_FORCE_EXIT';
+    target.notified_close = false;
 
     this.persistLocks();
     return { ok: true, lock: target };

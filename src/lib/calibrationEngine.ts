@@ -1,4 +1,6 @@
 import {
+  DEFAULT_BELIEF_MODEL_WEIGHT,
+  computeEffectiveEntryPrice,
   computeIntradayMetarNowcast,
   getLocalDateAndHour,
   lookupInterpolatedHourlyTemp,
@@ -123,6 +125,7 @@ export interface MarketRecord {
   forecast_mean?: number | null;
   forecast_mean_shadow?: number | null;
   sigma?: number | null;
+  sigma_spread_applied?: boolean;
   actual_temp?: number | null;
   model_means_raw?: Record<string, number | null>;
   model_spread?: number | null;
@@ -372,11 +375,9 @@ export function buildCityFormProfiles(
 
     const isUs = US_CITIES.has(slug);
     const unit: 'C' | 'F' = isUs ? 'F' : 'C';
-    const recentCutoff = '2026-10-10';
-    const oldCutoff = '2026-10-05';
-    const recent = records.filter((r) => r.date >= recentCutoff);
-    const older = records.filter((r) => r.date < oldCutoff);
-    const activeRecent = recent.length >= 3 ? recent : records.slice(-14);
+    // Dynamic rolling 14-day recent window vs prior history (never frozen at a hardcoded date)
+    const activeRecent = records.slice(-14);
+    const older = records.length >= 17 ? records.slice(0, -14) : [];
 
     const rHits = activeRecent.filter((r) => isExactBucketHit(r.forecast_mean, r.actual_temp, isUs)).length;
     const rW1 = activeRecent.filter((r) => isWithinOneBucketHit(r.forecast_mean, r.actual_temp, isUs)).length;
@@ -810,10 +811,10 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
   }
 
   // Enforce physically realistic minimum sigma floor + spread-aware uncertainty inflation
-  // so tight historical sigmas (e.g. 0.55°C or 0.94°F) never produce overconfident 3% vs 63% mismatches.
+  // ONLY when weatherScan has not already applied dynamic spread-skill sigma (avoids double-inflation).
   const minPreTightenSigma = unitNorm === 'F' ? 1.35 : 0.85;
   let sigma = Math.max(minPreTightenSigma, baseSigma);
-  if (modelSpread != null && modelSpread > 0) {
+  if (!enriched.sigma_spread_applied && modelSpread != null && modelSpread > 0) {
     sigma = Number(Math.hypot(sigma, 0.5 * modelSpread).toFixed(3));
   }
 
@@ -917,8 +918,10 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
       if (obsBound != null) {
         const obVal = Number(obsBound);
         if (!Number.isNaN(obVal)) {
-          if (!isMinMkt && high < 998 && high + 0.49 < obVal) alreadyElim = true;
-          else if (isMinMkt && low > -998 && low - 0.49 > obVal) alreadyElim = true;
+          // 0.2° safety buffer matching original Python strategy.py so a 0.1° METAR rounding quirk
+          // never prematurely kills a live winning bucket.
+          if (!isMinMkt && high < 998 && high < Math.floor(obVal - 0.2 + 0.5)) alreadyElim = true;
+          else if (isMinMkt && low > -998 && low > Math.ceil(obVal + 0.2 - 0.5)) alreadyElim = true;
         }
       }
 
@@ -969,15 +972,17 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
           : Number(Number(b.model_prob || 0).toFixed(4));
 
       const yp = Number(b.yes_price ?? b.ask ?? 0.001);
-      let spread = b.bid_ask_spread ?? null;
-      if (spread == null && b.best_bid != null && b.best_ask != null) {
-        spread = Number(Math.max(0, Number(b.best_ask) - Number(b.best_bid)).toFixed(4));
-      }
+      const { effectivePrice: computedEffAsk, spread: computedSpread } = computeEffectiveEntryPrice(
+        yp,
+        b.best_bid,
+        b.best_ask,
+      );
+      const spread = b.bid_ask_spread != null && b.bid_ask_spread > 0 ? b.bid_ask_spread : computedSpread;
       b.bid_ask_spread = spread || 0;
 
-      let effAsk = Number(b.effective_ask ?? yp);
-      if (spread && spread > 0.03 && effAsk <= yp) {
-        effAsk = Math.min(0.99, Number((yp + 0.35 * (spread - 0.03)).toFixed(4)));
+      let effAsk = Number(b.effective_ask ?? computedEffAsk ?? yp);
+      if (b.effective_ask == null && spread > 0.03 && effAsk <= yp) {
+        effAsk = Math.min(0.99, Number((yp + Math.min(0.08, (spread - 0.03) * 0.55)).toFixed(4)));
       }
 
       let sbp: number;
@@ -990,7 +995,7 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
         swingEdge = Number((-yp).toFixed(4));
         swingUpsidePct = -100;
       } else {
-        sbp = Number((0.5 * smp + 0.5 * yp).toFixed(4));
+        sbp = Number((DEFAULT_BELIEF_MODEL_WEIGHT * smp + (1 - DEFAULT_BELIEF_MODEL_WEIGHT) * yp).toFixed(4));
         sev = effAsk > 0.001 ? Number(((sbp - effAsk) / effAsk).toFixed(4)) : (b.ev ?? null);
         swingEdge = Number((smp - yp).toFixed(4));
         swingUpsidePct = yp >= 0.01 ? Number(((swingEdge / yp) * 100).toFixed(1)) : 0;

@@ -9,13 +9,14 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: weatherbot-data-writer
-  cancel-in-progress: false
-
 jobs:
   heartbeat:
     runs-on: ubuntu-latest
+    concurrency:
+      group: weatherbot-data-writer
+      cancel-in-progress: false
+    outputs:
+      dashboard_file: ${{ steps.publish_dash.outputs.dashboard_file }}
     steps:
       - name: دریافت کد پروژه
         uses: actions/checkout@v4
@@ -45,13 +46,17 @@ jobs:
         run: npm run build:dashboard
 
       - name: انتشار نسخهٔ یکتای داشبورد و پاک‌سازی نسخه‌های قدیمی
+        id: publish_dash
         run: |
           mkdir -p docs
           DASHBOARD_FILE="simple-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.html"
           cp simple.html "docs/${DASHBOARD_FILE}"
           cp simple.html docs/simple.html
+          cp simple.html docs/index.html
           cp data/lock_history.csv docs/lock_history.csv || echo "هنوز CSV ای وجود ندارد"
+          cp data/accuracy_report.csv docs/accuracy_report.csv 2>/dev/null || true
           echo "DASHBOARD_FILE=${DASHBOARD_FILE}" >> "$GITHUB_ENV"
+          echo "dashboard_file=${DASHBOARD_FILE}" >> "$GITHUB_OUTPUT"
 
           touch docs/.nojekyll
 
@@ -82,7 +87,9 @@ jobs:
             mkdir -p docs
             cp simple.html "docs/${DASHBOARD_FILE}"
             cp simple.html docs/simple.html
+            cp simple.html docs/index.html
             cp data/lock_history.csv docs/lock_history.csv || echo "هنوز CSV ای وجود ندارد"
+            cp data/accuracy_report.csv docs/accuracy_report.csv 2>/dev/null || true
             touch docs/.nojekyll
             mapfile -t OLD_DASHBOARDS < <(ls -1 docs/simple-*.html 2>/dev/null | sort -t- -k2,2nr -k3,3nr -k4,4nr | tail -n +61 || true)
             if [ "${#OLD_DASHBOARDS[@]}" -gt 0 ]; then
@@ -129,12 +136,17 @@ jobs:
             exit 1
           fi
 
-      - name: ارسال لینک نسخه‌ای داشبورد در تلگرام (با تشخیص خودکار آدرس GitHub Pages مخزن)
+  notify:
+    needs: [heartbeat]
+    if: ${{ !cancelled() && needs.heartbeat.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: ارسال لینک نسخه‌ای داشبورد در تلگرام (خارج از قفل concurrency)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          DASHBOARD_FILE: ${{ env.DASHBOARD_FILE }}
+          DASHBOARD_FILE: ${{ needs.heartbeat.outputs.dashboard_file }}
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
           node - <<'JS'

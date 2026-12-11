@@ -1,4 +1,4 @@
-import { GEM_PRUNED_CITIES } from './locations';
+import { GEM_PRUNED_CITIES, GEO_UPGRADED_CITIES, US_CITIES } from './locations';
 
 export interface NwpModelSpec {
   key: string;
@@ -26,9 +26,9 @@ const EAST_SE_ASIA_CITIES = new Set<string>([
 
 /**
  * Selects optimal multi-model NWP suite for a given city on Open-Meteo.
- * Combines global backbone models (ECMWF, GFS/HRRR, ICON, GEM) with regional
- * high-resolution models (Meteo-France AROME/ARPEGE for Europe/Med/Tel-Aviv,
- * JMA GSM/MSM for East & SE Asia).
+ * Combines global backbone models (ECMWF, GFS, ICON, GEM) with regional
+ * high-resolution models (NCEP HRRR 3km CONUS for US cities on D0/D1,
+ * Meteo-France AROME/ARPEGE for Europe/Med/Tel-Aviv, JMA GSM/MSM for East & SE Asia).
  */
 export function selectRegionalNwpModels(citySlug: string): NwpModelSpec[] {
   const models: NwpModelSpec[] = [
@@ -38,6 +38,9 @@ export function selectRegionalNwpModels(citySlug: string): NwpModelSpec[] {
     { key: 'gem', apiModel: 'gem_seamless' },
   ];
 
+  if (US_CITIES.has(citySlug)) {
+    models.push({ key: 'hrrr', apiModel: 'ncep_hrrr_conus' });
+  }
   if (EUROPE_MED_CITIES.has(citySlug)) {
     models.push({ key: 'meteofrance', apiModel: 'meteofrance_seamless' });
   }
@@ -734,5 +737,223 @@ export function resolveEffectiveCalibrationBias(entry?: CalibrationBiasEntry | n
   }
   return Number((Number.isFinite(bias) ? bias : 0).toFixed(3));
 }
+
+export interface SettledBucketCandidate {
+  range: [number, number] | null;
+  yesPrice: number | null;
+  closed?: boolean;
+}
+
+/**
+ * Extracts the official Polymarket settled temperature from a closed event's winning bucket
+ * (where outcomePrices[0] >= 0.99).
+ * - Exact single-degree bucket [16, 16] => 16.0
+ * - Narrow range bucket [68, 69] => 68.5
+ * - Tail bucket [-999, 50] => 50.0, [80, 999] => 80.0
+ */
+export function extractPolymarketSettledTemp(buckets: SettledBucketCandidate[]): number | null {
+  let winner: [number, number] | null = null;
+  let bestPrice = 0;
+
+  for (const b of buckets || []) {
+    if (!b.range || b.yesPrice == null || !Number.isFinite(b.yesPrice)) continue;
+    if (b.yesPrice >= 0.99 && b.yesPrice >= bestPrice) {
+      bestPrice = b.yesPrice;
+      winner = b.range;
+    }
+  }
+
+  if (!winner) return null;
+  const [lo, hi] = winner;
+  if (lo <= -998) return Number(hi.toFixed(1));
+  if (hi >= 998) return Number(lo.toFixed(1));
+  return Number(((lo + hi) / 2).toFixed(1));
+}
+
+/**
+ * Polymarket official rounding rule: round to nearest whole degree, with exact .5 rounded UP
+ * toward +Infinity (e.g. 16.5 -> 17, -8.5 -> -8).
+ */
+export function pmRoundWholeDegree(val: number): number {
+  return Math.floor(Number(val) + 0.5);
+}
+
+export interface GeoPhysicalBaseResult {
+  mean: number | null;
+  useSingleBudget: boolean;
+  overrideBias: number | null;
+}
+
+/**
+ * Restores the original Python Geo-Physical Station-Specific Sub-Model Blending & Single-Budget
+ * bias guards for all 15 GEO_UPGRADED_CITIES (topography-aware weighting for coastal, mountain-basin,
+ * high-plateau, lake-border, and frontal-corridor airports).
+ */
+export function computeGeoPhysicalBaseMean(
+  modelMeansRaw: Record<string, number | null | undefined>,
+  citySlug: string,
+  unit: 'C' | 'F',
+  isMin: boolean,
+): GeoPhysicalBaseResult {
+  if (isMin || !GEO_UPGRADED_CITIES.has(citySlug)) {
+    return { mean: null, useSingleBudget: false, overrideBias: null };
+  }
+
+  const cleaned: Record<string, number> = {};
+  for (const [k, v] of Object.entries(modelMeansRaw || {})) {
+    if (v == null || !Number.isFinite(Number(v))) continue;
+    if (k === 'gem' && GEM_PRUNED_CITIES.has(citySlug)) continue;
+    cleaned[k] = Number(v);
+  }
+
+  const ec = cleaned.ecmwf ?? null;
+  const gf = cleaned.gfs ?? null;
+  const ic = cleaned.icon_eu ?? cleaned.icon ?? null;
+  const gm = cleaned.gem ?? null;
+
+  let mean: number | null = null;
+  let overrideBias: number | null = null;
+
+  if (citySlug === 'jeddah' && ec != null && gf != null) {
+    mean = 0.5 * ec + 0.5 * gf;
+    overrideBias = 0.0;
+  } else if (citySlug === 'tel-aviv' && ec != null && gf != null) {
+    mean = ec - gf >= 1.8 ? ec : 0.72 * ec + 0.28 * gf;
+    overrideBias = 0.0;
+  } else if (citySlug === 'seoul' && ec != null && gf != null) {
+    mean = 0.5 * ec + 0.5 * gf;
+    if (Math.abs(ec - gf) <= 0.25) overrideBias = 0.0;
+  } else if (citySlug === 'mexico-city' && ec != null && gf != null) {
+    mean = 0.52 * ec + 0.48 * gf;
+    overrideBias = 0.0;
+  } else if (citySlug === 'toronto' && (ec != null || gf != null)) {
+    mean = 0.45 * (ec ?? gf!) + 0.55 * (gf ?? ec!);
+  } else if (citySlug === 'madrid' && (ic != null || ec != null)) {
+    mean = 0.55 * (ic ?? ec!) + 0.45 * (ec ?? ic!);
+  } else if (citySlug === 'milan' && (ic != null || ec != null)) {
+    const icV = ic ?? ec!;
+    const ecV = ec ?? icV;
+    const gfV = gf ?? ecV;
+    mean = 0.4 * icV + 0.35 * ecV + 0.25 * gfV;
+  } else if (citySlug === 'paris' && (gf != null || gm != null || ic != null)) {
+    const gfV = gf ?? gm ?? ic!;
+    const gmV = gm ?? gfV;
+    const icV = ic ?? gfV;
+    mean = 0.45 * gfV + 0.35 * gmV + 0.2 * icV;
+  } else if (citySlug === 'houston' && gf != null) {
+    mean = 0.8 * gf + 0.2 * (ec ?? gf);
+  } else if (citySlug === 'miami' && ec != null && gf != null) {
+    mean = 0.45 * ec + 0.55 * gf;
+  } else if (citySlug === 'nyc' && ec != null && gf != null) {
+    mean = 0.55 * ec + 0.45 * gf;
+  } else if (citySlug === 'kuala-lumpur' && ec != null && gf != null) {
+    mean = 0.65 * ec + 0.35 * gf;
+  } else if (citySlug === 'shanghai' && ec != null && gf != null) {
+    mean = 0.55 * ec + 0.45 * gf;
+  } else if (citySlug === 'buenos-aires' && ec != null && gf != null) {
+    if (ec - gf >= 2.0) {
+      mean = 0.75 * gf + 0.25 * ec;
+      overrideBias = 0.0;
+    } else {
+      mean = 0.65 * ec + 0.35 * gf;
+    }
+  } else if (citySlug === 'denver' && ec != null && gf != null) {
+    if (gf - ec >= 1.2) {
+      mean = ec;
+      overrideBias = -0.5;
+    } else {
+      mean = 0.65 * ec + 0.35 * gf;
+    }
+  }
+
+  if (mean == null || !Number.isFinite(mean)) {
+    return { mean: null, useSingleBudget: false, overrideBias: null };
+  }
+  return {
+    mean: Number(mean.toFixed(2)),
+    useSingleBudget: true,
+    overrideBias,
+  };
+}
+
+/**
+ * Restores the original Python Persistent Regime Drift Guard:
+ * Activates ONLY when >= 6 settled residuals exist for the city and >= 4 of the last 5
+ * have the same directional sign with magnitude > 0.35°. Applies 35% of the median
+ * of the last 5 residuals (clamped to ±0.80°).
+ */
+export function computeRegimeDriftAdjustment(recentResiduals: number[]): number {
+  if (!Array.isArray(recentResiduals) || recentResiduals.length < 6) return 0;
+  const last5 = recentResiduals.slice(-5).filter((r) => Number.isFinite(r));
+  if (last5.length < 5) return 0;
+  const pos = last5.filter((r) => r > 0.35).length;
+  const neg = last5.filter((r) => r < -0.35).length;
+  if (pos >= 4 || neg >= 4) {
+    const sorted = [...last5].sort((a, b) => a - b);
+    const med = sorted[2];
+    return Number(Math.max(-0.8, Math.min(0.8, med * 0.35)).toFixed(3));
+  }
+  return 0;
+}
+
+/**
+ * Restores the original Python Dynamic Spread-Skill Sigma calibration:
+ * - Tight agreement (spread <= 0.55°C / 1.0°F): sharpens sigma by ×0.93 (above realistic floor)
+ * - Wide divergence (spread >= 1.10°C / 2.0°F): widens sigma via hypot(baseSigma, 0.55 * spread)
+ * - Mid-range: preserves baseSigma (with modest spread contribution if spread > 0)
+ */
+export function computeDynamicSpreadSigma(baseSigma: number, modelSpread: number, unit: 'C' | 'F'): number {
+  const sigmaFloor = unit === 'F' ? 1.35 : 0.85;
+  const base = Math.max(sigmaFloor, baseSigma);
+  if (!Number.isFinite(modelSpread) || modelSpread <= 0) {
+    return Number(base.toFixed(3));
+  }
+  const tightThresh = unit === 'F' ? 1.0 : 0.55;
+  const wideThresh = unit === 'F' ? 2.0 : 1.1;
+  if (modelSpread <= tightThresh) {
+    return Number(Math.max(sigmaFloor, base * 0.93).toFixed(3));
+  }
+  if (modelSpread >= wideThresh) {
+    return Number(Math.hypot(base, 0.55 * modelSpread).toFixed(3));
+  }
+  return Number(Math.hypot(base, 0.35 * modelSpread).toFixed(3));
+}
+
+export const DEFAULT_BELIEF_MODEL_WEIGHT = 0.65;
+
+/**
+ * Restores the original strategy.py Bid-Ask Spread Penalty (`_effective_entry_price`):
+ * When orderbook spread > 3¢, penalizes effective entry price by min(8¢, (spread - 3¢) * 0.55)
+ * so illiquid thin buckets with wide spreads do not receive artificially inflated EV.
+ */
+export function computeEffectiveEntryPrice(
+  displayPrice: number | null | undefined,
+  bestBid: number | null | undefined,
+  bestAsk: number | null | undefined,
+): { effectivePrice: number | null; spread: number } {
+  if (displayPrice == null || !Number.isFinite(displayPrice) || displayPrice <= 0 || displayPrice >= 1) {
+    return { effectivePrice: displayPrice ?? null, spread: 0 };
+  }
+  if (
+    bestBid != null &&
+    bestAsk != null &&
+    Number.isFinite(bestBid) &&
+    Number.isFinite(bestAsk) &&
+    bestBid >= 0 &&
+    bestAsk >= bestBid &&
+    bestAsk < 1
+  ) {
+    const spread = Number((bestAsk - bestBid).toFixed(4));
+    if (spread > 0.03) {
+      const penalty = Math.min(0.08, (spread - 0.03) * 0.55);
+      const eff = Math.min(0.99, Math.max(displayPrice, displayPrice + penalty));
+      return { effectivePrice: Number(eff.toFixed(4)), spread };
+    }
+    return { effectivePrice: Number(displayPrice.toFixed(4)), spread };
+  }
+  return { effectivePrice: Number(displayPrice.toFixed(4)), spread: 0 };
+}
+
+
 
 

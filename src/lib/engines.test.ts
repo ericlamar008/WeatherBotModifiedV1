@@ -343,8 +343,8 @@ describe('calibrationEngine', () => {
     assert.deepEqual(parseCsvLine('a,"b,c",d'), ['a', 'b,c', 'd']);
   });
 
-  it('enriches markets with Smart Gate and eliminates METAR-crossed buckets', () => {
-    const market: MarketRecord = {
+  it('enriches markets with Smart Gate and eliminates METAR-crossed buckets with 0.2° safety buffer', () => {
+    const baseMarket: MarketRecord = {
       city: 'ankara',
       date: '2026-11-29',
       unit: 'C',
@@ -362,9 +362,14 @@ describe('calibrationEngine', () => {
       ],
     };
 
-    const enriched = enrichMarketWithSmartGate(market, null);
+    // At 10.6C: 9C is eliminated, while 10C stays alive thanks to the 0.2° safety buffer (floor(10.6 - 0.2 + 0.5) = 10)
+    const borderline = enrichMarketWithSmartGate(baseMarket, null);
+    assert.equal(borderline.full_distribution![0].intraday_eliminated, true);
+    assert.equal(borderline.full_distribution![1].intraday_eliminated, false);
+
+    // At 10.7C: floor(10.7 - 0.2 + 0.5) = 11 -> both 9C and 10C are cleanly eliminated
+    const enriched = enrichMarketWithSmartGate({ ...baseMarket, observed_intraday_temp: 10.7 }, null);
     const dist = enriched.full_distribution!;
-    // high=9 -> 9.49 < 10.6 eliminated; high=10 -> 10.49 < 10.6 eliminated
     assert.equal(dist[0].intraday_eliminated, true);
     assert.equal(dist[0].smart_model_prob, 0);
     assert.equal(dist[1].intraday_eliminated, true);
@@ -622,7 +627,10 @@ describe('Accuracy Upgrade & Intraday METAR Nowcast Engine', () => {
     assert.ok(!kl.includes('meteofrance'));
 
     const chi = selectRegionalNwpModels('chicago').map((m) => m.key);
-    assert.deepEqual(chi, ['ecmwf', 'gfs', 'icon', 'gem']);
+    assert.deepEqual(chi, ['ecmwf', 'gfs', 'icon', 'gem', 'hrrr']);
+
+    const bue = selectRegionalNwpModels('buenos-aires').map((m) => m.key);
+    assert.deepEqual(bue, ['ecmwf', 'gfs', 'icon', 'gem']);
   });
 
   it('maps Hong Kong HKO to VHHH ICAO station for live METAR', () => {
@@ -1193,7 +1201,334 @@ describe('Forensic Fixes: Local-Date METAR, HKO Protection, Batched Open-Meteo, 
     assert.ok(msg.includes('پیشنهاد سیو سود'), 'Must include smart fair-value profit-taking note');
     assert.ok(msg.includes('پیش‌بینی مدل: 6.4°C | ثبت‌شدهٔ امروز تا این لحظه: 5.0°C'), 'Must include forecast & METAR context');
   });
+
+  it('uses verified Polymarket resolution stations (Denver KBKF, Milan LIMC) and exact resolve_source parity across all 28 cities', async () => {
+    const { LOCATIONS } = await import('./locations');
+    assert.equal(Object.keys(LOCATIONS).length, 28);
+    assert.equal(LOCATIONS.milan.station, 'LIMC', 'Milan must resolve at Malpensa (LIMC), not Linate (LIML)');
+    assert.equal(LOCATIONS.milan.lat, 45.6306);
+    assert.equal(LOCATIONS.milan.lon, 8.7281);
+
+    assert.equal(LOCATIONS.denver.station, 'KBKF', 'Denver must resolve at Buckley SFB (KBKF) per verified Polymarket rules');
+    assert.equal(LOCATIONS.denver.lat, 39.7017);
+    assert.equal(LOCATIONS.denver.lon, -104.7527);
+
+    const counts = { wunderground: 0, noaa: 0, hko: 0 };
+    for (const loc of Object.values(LOCATIONS)) {
+      if (loc.resolve_source === 'wunderground') counts.wunderground++;
+      else if (loc.resolve_source === 'noaa') counts.noaa++;
+      else if (loc.resolve_source === 'hko') counts.hko++;
+    }
+    assert.deepEqual(counts, { wunderground: 23, noaa: 4, hko: 1 });
+    assert.equal(LOCATIONS['hong-kong'].resolve_source, 'hko');
+    for (const noaaSlug of ['istanbul', 'tel-aviv', 'buenos-aires', 'seattle']) {
+      assert.equal(LOCATIONS[noaaSlug].resolve_source, 'noaa');
+    }
+  });
+
+  it('includes high-resolution US HRRR model and handles D2 nulls plus Polymarket settled temp extraction', async () => {
+    const { parseOpenMeteoMultiModelResponse, extractPolymarketSettledTemp } = await import('./intradayNowcast');
+    const usModels = selectRegionalNwpModels('dallas');
+    assert.ok(
+      usModels.some((m) => m.key === 'hrrr' && m.apiModel === 'ncep_hrrr_conus'),
+      'US cities must include NCEP HRRR 3km CONUS model',
+    );
+
+    const parsed = parseOpenMeteoMultiModelResponse(
+      {
+        daily: {
+          time: ['2026-12-11', '2026-12-12', '2026-12-13'],
+          temperature_2m_max_ecmwf_ifs025: [68.0, 73.0, 61.0],
+          temperature_2m_max_gfs_seamless: [68.4, 73.5, 62.0],
+          temperature_2m_max_icon_seamless: [67.8, 72.9, 61.5],
+          temperature_2m_max_gem_seamless: [68.1, 73.2, 61.8],
+          temperature_2m_max_ncep_hrrr_conus: [68.2, 73.7, null],
+        },
+      },
+      usModels,
+      ['2026-12-11', '2026-12-12', '2026-12-13'],
+      'dallas',
+    );
+    assert.equal(parsed.daily['2026-12-11'].max.hrrr, 68.2);
+    assert.equal(parsed.daily['2026-12-12'].max.hrrr, 73.7);
+    assert.equal(parsed.daily['2026-12-13'].max.hrrr, undefined, 'D2 null HRRR must be omitted cleanly');
+
+    assert.equal(
+      extractPolymarketSettledTemp([
+        { range: [15, 15], yesPrice: 0.0 },
+        { range: [16, 16], yesPrice: 1.0 },
+      ]),
+      16.0,
+    );
+    assert.equal(
+      extractPolymarketSettledTemp([
+        { range: [68, 69], yesPrice: 0.999 },
+        { range: [70, 71], yesPrice: 0.001 },
+      ]),
+      68.5,
+    );
+    assert.equal(
+      extractPolymarketSettledTemp([{ range: [80, 999], yesPrice: 1.0 }]),
+      80.0,
+    );
+  });
+
+  it('reports manual lock closures once in the next 10-minute Telegram scan and suppresses ancient legacy locks', async () => {
+    const { buildLockMonitorTelegramMessage, collectUnnotifiedClosedLocks } = await import('./telegramFormatter');
+    const now = new Date('2026-12-11T12:00:00Z');
+    const locks = [
+      {
+        city: 'dallas',
+        date: '2026-12-11',
+        market_id: 'm1',
+        market_type: 'max' as const,
+        side: 'YES' as const,
+        entry_price: 0.4,
+        exit_price: 0.56,
+        status: 'closed_manual',
+        closed_at: '2026-12-11T11:55:00Z',
+        notified_close: false,
+      },
+      {
+        city: 'milan',
+        date: '2026-11-20',
+        market_id: 'm_old',
+        market_type: 'max' as const,
+        side: 'YES' as const,
+        entry_price: 0.5,
+        exit_price: 1.0,
+        status: 'closed_resolved',
+        closed_at: '2026-11-21T08:00:00Z',
+        // legacy lock with undefined notified_close > 24h ago
+      },
+    ];
+
+    const firstPass = collectUnnotifiedClosedLocks({
+      locks,
+      now,
+      resolveBucketLabel: () => '68-69°F',
+    });
+    assert.equal(firstPass.length, 1, 'Only the newly manually closed lock should be reported');
+    assert.equal(firstPass[0].city, 'dallas');
+    assert.equal(firstPass[0].reasonTag, 'خروج دستی');
+    assert.equal(firstPass[0].pct, 40);
+    assert.equal(locks[0].notified_close, true);
+    assert.equal(locks[1].notified_close, true, 'Ancient legacy lock must be silently flagged notified_close=true');
+
+    const msg = buildLockMonitorTelegramMessage({ now, activeItems: [], closedItems: firstPass });
+    assert.ok(msg.includes('قفل‌های بسته‌شده از آخرین بررسی'));
+    assert.ok(msg.includes('خروج دستی'));
+    assert.ok(msg.includes('40¢ → 56¢ (+40.0%)'));
+
+    const secondPass = collectUnnotifiedClosedLocks({
+      locks,
+      now: new Date('2026-12-11T12:10:00Z'),
+      resolveBucketLabel: () => '68-69°F',
+    });
+    assert.equal(secondPass.length, 0, 'Already-notified manual close must NOT repeat on subsequent scans');
+  });
+
+  it('resolves daily report Iran date accurately even when GitHub schedule cron fires delayed past midnight', async () => {
+    const { resolveDailyReportDate } = await import('./telegramFormatter');
+
+    // On-time schedule: 2026-12-10 20:17 UTC = 2026-12-10 23:47 Iran -> reports 2026-12-10
+    assert.equal(
+      resolveDailyReportDate({
+        now: new Date('2026-12-10T20:17:00Z'),
+        isScheduled: true,
+      }),
+      '2026-12-10',
+    );
+
+    // Delayed GitHub schedule: fired at 2026-12-11 06:46 UTC = 2026-12-11 10:16 Iran -> MUST report yesterday (2026-12-10)
+    assert.equal(
+      resolveDailyReportDate({
+        now: new Date('2026-12-11T06:46:00Z'),
+        isScheduled: true,
+      }),
+      '2026-12-10',
+    );
+
+    // Delayed GitHub schedule at 2026-12-11 10:20 UTC = 2026-12-11 13:50 Iran -> MUST still report 2026-12-10
+    assert.equal(
+      resolveDailyReportDate({
+        now: new Date('2026-12-11T10:20:00Z'),
+        isScheduled: true,
+      }),
+      '2026-12-10',
+    );
+
+    // Manual override always wins
+    assert.equal(
+      resolveDailyReportDate({
+        now: new Date('2026-12-11T10:20:00Z'),
+        explicitDate: '2026-12-05',
+        isScheduled: false,
+      }),
+      '2026-12-05',
+    );
+  });
+
+  it('restores original Python parity: 10-city GEM pruning, 15-city geo-physical blending, regime drift, dynamic sigma, spread penalty & Polymarket rounding', async () => {
+    const { GEM_PRUNED_CITIES } = await import('./locations');
+    const {
+      computeDynamicSpreadSigma,
+      computeEffectiveEntryPrice,
+      computeGeoPhysicalBaseMean,
+      computeRegimeDriftAdjustment,
+      pmRoundWholeDegree,
+    } = await import('./intradayNowcast');
+
+    // Full 10-city GEM_PRUNED_CITIES restored
+    assert.equal(GEM_PRUNED_CITIES.size, 10);
+    for (const c of ['toronto', 'mexico-city', 'seattle', 'buenos-aires', 'kuala-lumpur', 'milan', 'shanghai']) {
+      assert.ok(GEM_PRUNED_CITIES.has(c), `${c} must be in GEM_PRUNED_CITIES`);
+    }
+
+    // Geo-physical station weighting & gates
+    const houston = computeGeoPhysicalBaseMean({ ecmwf: 70, gfs: 75 }, 'houston', 'F', false);
+    assert.equal(houston.mean, 74.0, 'Houston must weight 80% GFS + 20% ECMWF');
+    assert.equal(houston.useSingleBudget, true);
+
+    const denverColdTrough = computeGeoPhysicalBaseMean({ ecmwf: 40, gfs: 42.5 }, 'denver', 'F', false);
+    assert.equal(denverColdTrough.mean, 40.0, 'Denver cold-trough gate must follow ECMWF when GFS - ECMWF >= 1.2F');
+    assert.equal(denverColdTrough.overrideBias, -0.5);
+
+    const buePampero = computeGeoPhysicalBaseMean({ ecmwf: 26, gfs: 23 }, 'buenos-aires', 'C', false);
+    assert.equal(buePampero.mean, 23.75, 'Buenos Aires Pampero gate must weight 75% GFS when ECMWF - GFS >= 2.0C');
+    assert.equal(buePampero.overrideBias, 0.0);
+
+    // Persistent Regime Drift Guard
+    assert.equal(computeRegimeDriftAdjustment([0.5, 0.6, 0.7, 0.8]), 0, 'Must not activate with < 6 samples');
+    assert.equal(
+      computeRegimeDriftAdjustment([0.1, 0.8, 1.0, 1.2, 0.9, 1.1]),
+      0.35,
+      'Must apply 35% of median of last 5 when >= 4 of last 5 exceed +0.35',
+    );
+
+    // Dynamic Spread-Skill Sigma
+    assert.ok(computeDynamicSpreadSigma(1.2, 0.3, 'C') < 1.2, 'Tight agreement sharpens sigma');
+    assert.ok(computeDynamicSpreadSigma(1.2, 1.8, 'C') > 1.4, 'Wide divergence widens sigma');
+
+    // Bid-Ask Spread Penalty
+    const tight = computeEffectiveEntryPrice(0.45, 0.44, 0.46);
+    assert.equal(tight.effectivePrice, 0.45, 'Spread <= 3c must not incur penalty');
+    const wide = computeEffectiveEntryPrice(0.45, 0.35, 0.45);
+    assert.ok((wide.effectivePrice ?? 0) > 0.48, '10c spread must incur realistic entry penalty');
+
+    // Polymarket official half-up rounding
+    assert.equal(pmRoundWholeDegree(16.5), 17);
+    assert.equal(pmRoundWholeDegree(-8.5), -8);
+  });
+
+  it('prevents sigma double-inflation, applies 0.65 belief weight, and uses dynamic rolling 14-day city form window', () => {
+    const baseMarket: MarketRecord = {
+      city: 'paris',
+      date: '2026-12-15',
+      unit: 'C',
+      status: 'open',
+      market_type: 'max',
+      forecast_mean: 10.0,
+      sigma: 1.2,
+      sigma_spread_applied: true,
+      model_spread: 1.5,
+      full_distribution: [
+        { market_id: 'p9', range: [9, 9], yes_price: 0.25 },
+        { market_id: 'p10', range: [10, 10], yes_price: 0.4, best_bid: 0.35, best_ask: 0.45 },
+        { market_id: 'p11', range: [11, 11], yes_price: 0.25 },
+      ],
+    };
+
+    const enrichedAlreadyApplied = enrichMarketWithSmartGate(baseMarket, null);
+    assert.equal(
+      enrichedAlreadyApplied.smart_sigma,
+      1.2,
+      'Must NOT inflate sigma a second time when sigma_spread_applied is true',
+    );
+
+    const enrichedLegacy = enrichMarketWithSmartGate({ ...baseMarket, sigma_spread_applied: false }, null);
+    assert.ok(
+      (enrichedLegacy.smart_sigma ?? 0) > 1.35,
+      'Legacy markets without sigma_spread_applied should still receive spread-aware sigma inflation',
+    );
+
+    // Verify 0.65 model / 0.35 market belief weight
+    const b10 = enrichedAlreadyApplied.full_distribution![1];
+    const expectedBelief = Number((0.65 * (b10.smart_model_prob || 0) + 0.35 * 0.4).toFixed(4));
+    assert.equal(b10.smart_belief_prob, expectedBelief, 'smart_belief_prob must use 65/35 model/market blend');
+
+    // Dynamic rolling 14-day form window works in December/2027 without hardcoded Oct 2026 dates
+    const csvRows: string[][] = [];
+    for (let i = 1; i <= 20; i++) {
+      const dateStr = `2027-02-${String(i).padStart(2, '0')}`;
+      // First 6 days miss (2C error), last 14 days hit exactly (0.1C error)
+      const f = i <= 6 ? 12.0 : 10.1;
+      const a = 10.0;
+      csvRows.push(['Paris', dateStr, 'بیشینه', '0', String(f), '1.0', String(a), String(Math.abs(a - f)), '0']);
+    }
+    const profiles = buildCityFormProfiles([], csvRows, {});
+    const parisProf = profiles.get('paris|max')!;
+    assert.equal(parisProf.recent_n, 14, 'recent window must dynamically take last 14 days');
+    assert.equal(parisProf.recent_hit_pct, 100);
+    assert.equal(parisProf.old_n, 6, 'older window must contain prior 6 days');
+    assert.equal(parisProf.old_hit_pct, 0);
+  });
+
+  it('returns smart-enriched open markets from dataStore.getMarketByKey()', async () => {
+    const { dataStore } = await import('./dataStore');
+    dataStore.reload();
+    const openMax = dataStore.getOpenMaxMarkets();
+    if (openMax.length > 0) {
+      const sample = openMax[0];
+      const byKey = dataStore.getMarketByKey(sample.city, sample.date, 'max');
+      assert.ok(byKey != null);
+      assert.equal(byKey.smart_forecast_mean, sample.smart_forecast_mean);
+      assert.ok(
+        byKey.full_distribution?.[0]?.smart_model_prob != null,
+        'getMarketByKey() must return smart-enriched buckets (not raw un-enriched JSON)',
+      );
+    }
+  });
+
+  it('fixes NO-side fallback pricing, authoritative settlement derivation, and public-repo Issue authorization', async () => {
+    const { resolveFallbackSidePrice, deriveSettlementPriceFromActual } = await import('../cli/monitorLocks');
+    const { isAuthorizedIssueAuthor, validateLockIdentifiers } = await import('../cli/processLockEvents');
+
+    // NO-side fallback must NEVER invert lock.last_price (already stored in NO coordinates)
+    assert.equal(resolveFallbackSidePrice('NO', null, 0.72, 0.65), 0.72);
+    assert.equal(resolveFallbackSidePrice('NO', 0.28, 0.72, 0.65), 0.72);
+    assert.equal(resolveFallbackSidePrice('YES', null, 0.35, 0.3), 0.35);
+
+    // Authoritative binary settlement from official actual_temp + Polymarket rounding
+    assert.equal(deriveSettlementPriceFromActual(16.5, [17, 17], 'YES'), 1.0);
+    assert.equal(deriveSettlementPriceFromActual(16.5, [17, 17], 'NO'), 0.0);
+    assert.equal(deriveSettlementPriceFromActual(16.4, [17, 17], 'YES'), 0.0);
+    assert.equal(deriveSettlementPriceFromActual(16.4, [17, 17], 'NO'), 1.0);
+
+    // Public-repo GitHub Issue security gate
+    const repo = 'ericlamar008/WeatherBotModifiedV1';
+    assert.equal(isAuthorizedIssueAuthor({ author_association: 'OWNER', user: { login: 'ericlamar008' } }, repo), true);
+    assert.equal(isAuthorizedIssueAuthor({ author_association: 'COLLABORATOR', user: { login: 'helper' } }, repo), true);
+    assert.equal(isAuthorizedIssueAuthor({ author_association: 'NONE', user: { login: 'stranger' } }, repo), false);
+    assert.equal(
+      isAuthorizedIssueAuthor({ author_association: 'NONE', user: { login: 'trusted_friend' } }, repo, 'trusted_friend'),
+      true,
+    );
+    assert.equal(
+      isAuthorizedIssueAuthor({ author_association: 'OWNER', user: { login: 'ericlamar008' }, pull_request: {} }, repo),
+      false,
+      'Pull requests must never be processed as lock events',
+    );
+
+    // Identifier validation
+    assert.equal(validateLockIdentifiers('hong-kong', '2026-12-11', '7305079').valid, true);
+    assert.equal(validateLockIdentifiers('../etc', '2026-12-11', '7305079').valid, false);
+    assert.equal(validateLockIdentifiers('dallas', '12/11/2026', '7305079').valid, false);
+    assert.equal(validateLockIdentifiers('dallas', '2026-12-11', 'bad id!').valid, false);
+  });
 });
+
+
 
 
 

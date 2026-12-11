@@ -9,13 +9,16 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: weatherbot-data-writer
-  cancel-in-progress: false
-
 jobs:
   daily-scan:
     runs-on: ubuntu-latest
+    concurrency:
+      group: weatherbot-data-writer
+      cancel-in-progress: false
+    outputs:
+      dashboard_file: ${{ steps.publish_daily.outputs.dashboard_file }}
+      deadman_stale: ${{ steps.deadman.outputs.stale }}
+      deadman_hours: ${{ steps.deadman.outputs.hours_since_last_lock_update }}
     steps:
       - name: دریافت کد پروژه
         uses: actions/checkout@v4
@@ -45,10 +48,12 @@ jobs:
         run: npm run build:dashboard
 
       - name: انتشار داشبورد تعاملی در GitHub Pages (بدون تداخل و بدون CONFLICT)
+        id: publish_daily
         run: |
           REF="${{ github.ref_name }}"
           DASHBOARD_FILE="simple-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.html"
           echo "DASHBOARD_FILE=${DASHBOARD_FILE}" >> "$GITHUB_ENV"
+          echo "dashboard_file=${DASHBOARD_FILE}" >> "$GITHUB_OUTPUT"
 
           rm -rf /tmp/scan_backup
           mkdir -p /tmp/scan_backup/data
@@ -62,7 +67,9 @@ jobs:
             mkdir -p docs
             cp simple.html "docs/${DASHBOARD_FILE}"
             cp simple.html docs/simple.html
+            cp simple.html docs/index.html
             cp data/lock_history.csv docs/lock_history.csv || echo "هنوز CSV ای وجود ندارد"
+            cp data/accuracy_report.csv docs/accuracy_report.csv 2>/dev/null || true
             touch docs/.nojekyll
             git rm -r -q --cached __pycache__ 2>/dev/null || true
             git rm -r -q --cached node_modules 2>/dev/null || true
@@ -131,14 +138,19 @@ jobs:
             echo "stale=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: ارسال لینک داشبورد تعاملی در تلگرام (با تشخیص خودکار آدرس GitHub Pages مخزن)
+  notify:
+    needs: [daily-scan]
+    if: ${{ !cancelled() && needs.daily-scan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: ارسال لینک داشبورد تعاملی در تلگرام (خارج از قفل concurrency)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          DASHBOARD_FILE: ${{ env.DASHBOARD_FILE }}
-          DEADMAN_STALE: ${{ steps.deadman.outputs.stale }}
-          DEADMAN_HOURS: ${{ steps.deadman.outputs.hours_since_last_lock_update }}
+          DASHBOARD_FILE: ${{ needs.daily-scan.outputs.dashboard_file }}
+          DEADMAN_STALE: ${{ needs.daily-scan.outputs.deadman_stale }}
+          DEADMAN_HOURS: ${{ needs.daily-scan.outputs.deadman_hours }}
         run: |
           node - <<'JS'
           const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();

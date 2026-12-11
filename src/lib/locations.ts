@@ -2,7 +2,7 @@ export interface CityLocation {
   slug: string;
   name: string;
   unit: 'C' | 'F';
-  region: 'us' | 'intl';
+  region: 'us' | 'eu' | 'asia' | 'ca' | 'sa' | 'af' | 'intl';
   tz: string;
   station: string;
   lat: number;
@@ -58,37 +58,48 @@ export const GEO_UPGRADED_CITIES = new Set<string>([
   'denver',
 ]);
 
-export const GEM_PRUNED_CITIES = new Set<string>(['jeddah', 'seoul', 'tel-aviv']);
+export const GEM_PRUNED_CITIES = new Set<string>([
+  'jeddah',
+  'seoul',
+  'tel-aviv',
+  'toronto',
+  'mexico-city',
+  'seattle',
+  'buenos-aires',
+  'kuala-lumpur',
+  'milan',
+  'shanghai',
+]);
 
 export const LOCATIONS: Record<string, CityLocation> = {
-  ankara: { slug: 'ankara', name: 'Ankara', unit: 'C', region: 'intl', tz: 'Europe/Istanbul', station: 'LTAC', lat: 40.1281, lon: 32.9951, resolve_source: 'wunderground' },
+  ankara: { slug: 'ankara', name: 'Ankara', unit: 'C', region: 'eu', tz: 'Europe/Istanbul', station: 'LTAC', lat: 40.1281, lon: 32.9951, resolve_source: 'wunderground' },
   atlanta: { slug: 'atlanta', name: 'Atlanta', unit: 'F', region: 'us', tz: 'America/New_York', station: 'KATL', lat: 33.6407, lon: -84.4277, resolve_source: 'wunderground' },
   austin: { slug: 'austin', name: 'Austin', unit: 'F', region: 'us', tz: 'America/Chicago', station: 'KAUS', lat: 30.1975, lon: -97.6664, resolve_source: 'wunderground' },
-  'buenos-aires': { slug: 'buenos-aires', name: 'Buenos Aires', unit: 'C', region: 'intl', tz: 'America/Argentina/Buenos_Aires', station: 'SAEZ', lat: -34.8222, lon: -58.5358, resolve_source: 'noaa' },
-  'cape-town': { slug: 'cape-town', name: 'Cape Town', unit: 'C', region: 'intl', tz: 'Africa/Johannesburg', station: 'FACT', lat: -33.9715, lon: 18.6021, resolve_source: 'wunderground' },
+  'buenos-aires': { slug: 'buenos-aires', name: 'Buenos Aires', unit: 'C', region: 'sa', tz: 'America/Argentina/Buenos_Aires', station: 'SAEZ', lat: -34.8222, lon: -58.5358, resolve_source: 'noaa' },
+  'cape-town': { slug: 'cape-town', name: 'Cape Town', unit: 'C', region: 'af', tz: 'Africa/Johannesburg', station: 'FACT', lat: -33.9648, lon: 18.6017, resolve_source: 'wunderground' },
   chicago: { slug: 'chicago', name: 'Chicago', unit: 'F', region: 'us', tz: 'America/Chicago', station: 'KORD', lat: 41.9742, lon: -87.9073, resolve_source: 'wunderground' },
   dallas: { slug: 'dallas', name: 'Dallas', unit: 'F', region: 'us', tz: 'America/Chicago', station: 'KDAL', lat: 32.8471, lon: -96.8518, resolve_source: 'wunderground' },
-  denver: { slug: 'denver', name: 'Denver', unit: 'F', region: 'us', tz: 'America/Denver', station: 'KBKF', lat: 39.7017, lon: -104.7517, resolve_source: 'wunderground' },
-  'hong-kong': { slug: 'hong-kong', name: 'Hong Kong', unit: 'C', region: 'intl', tz: 'Asia/Hong_Kong', station: 'HKO', lat: 22.3019, lon: 114.1742, resolve_source: 'hko' },
+  denver: { slug: 'denver', name: 'Denver', unit: 'F', region: 'us', tz: 'America/Denver', station: 'KBKF', lat: 39.7017, lon: -104.7527, resolve_source: 'wunderground' },
+  'hong-kong': { slug: 'hong-kong', name: 'Hong Kong', unit: 'C', region: 'asia', tz: 'Asia/Hong_Kong', station: 'HKO', lat: 22.3022, lon: 114.1746, resolve_source: 'hko' },
   houston: { slug: 'houston', name: 'Houston', unit: 'F', region: 'us', tz: 'America/Chicago', station: 'KHOU', lat: 29.6454, lon: -95.2789, resolve_source: 'wunderground' },
-  istanbul: { slug: 'istanbul', name: 'Istanbul', unit: 'C', region: 'intl', tz: 'Europe/Istanbul', station: 'LTFM', lat: 41.2753, lon: 28.7519, resolve_source: 'wunderground' },
-  jeddah: { slug: 'jeddah', name: 'Jeddah', unit: 'C', region: 'intl', tz: 'Asia/Riyadh', station: 'OEJN', lat: 21.6796, lon: 39.1565, resolve_source: 'wunderground' },
-  'kuala-lumpur': { slug: 'kuala-lumpur', name: 'Kuala Lumpur', unit: 'C', region: 'intl', tz: 'Asia/Kuala_Lumpur', station: 'WMKK', lat: 2.7456, lon: 101.7099, resolve_source: 'wunderground' },
+  istanbul: { slug: 'istanbul', name: 'Istanbul', unit: 'C', region: 'eu', tz: 'Europe/Istanbul', station: 'LTFM', lat: 41.2753, lon: 28.7519, resolve_source: 'noaa' },
+  jeddah: { slug: 'jeddah', name: 'Jeddah', unit: 'C', region: 'asia', tz: 'Asia/Riyadh', station: 'OEJN', lat: 21.6796, lon: 39.1565, resolve_source: 'wunderground' },
+  'kuala-lumpur': { slug: 'kuala-lumpur', name: 'Kuala Lumpur', unit: 'C', region: 'asia', tz: 'Asia/Kuala_Lumpur', station: 'WMKK', lat: 2.7456, lon: 101.7099, resolve_source: 'wunderground' },
   'los-angeles': { slug: 'los-angeles', name: 'Los Angeles', unit: 'F', region: 'us', tz: 'America/Los_Angeles', station: 'KLAX', lat: 33.9416, lon: -118.4085, resolve_source: 'wunderground' },
-  madrid: { slug: 'madrid', name: 'Madrid', unit: 'C', region: 'intl', tz: 'Europe/Madrid', station: 'LEMD', lat: 40.4983, lon: -3.5676, resolve_source: 'wunderground' },
-  'mexico-city': { slug: 'mexico-city', name: 'Mexico City', unit: 'C', region: 'intl', tz: 'America/Mexico_City', station: 'MMMX', lat: 19.4363, lon: -99.0721, resolve_source: 'wunderground' },
+  madrid: { slug: 'madrid', name: 'Madrid', unit: 'C', region: 'eu', tz: 'Europe/Madrid', station: 'LEMD', lat: 40.4983, lon: -3.5676, resolve_source: 'wunderground' },
+  'mexico-city': { slug: 'mexico-city', name: 'Mexico City', unit: 'C', region: 'sa', tz: 'America/Mexico_City', station: 'MMMX', lat: 19.4363, lon: -99.0721, resolve_source: 'wunderground' },
   miami: { slug: 'miami', name: 'Miami', unit: 'F', region: 'us', tz: 'America/New_York', station: 'KMIA', lat: 25.7959, lon: -80.287, resolve_source: 'wunderground' },
-  milan: { slug: 'milan', name: 'Milan', unit: 'C', region: 'intl', tz: 'Europe/Rome', station: 'LIML', lat: 45.4451, lon: 9.2767, resolve_source: 'wunderground' },
-  munich: { slug: 'munich', name: 'Munich', unit: 'C', region: 'intl', tz: 'Europe/Berlin', station: 'EDDM', lat: 48.3537, lon: 11.775, resolve_source: 'wunderground' },
-  nyc: { slug: 'nyc', name: 'New York', unit: 'F', region: 'us', tz: 'America/New_York', station: 'KLGA', lat: 40.7769, lon: -73.874, resolve_source: 'wunderground' },
-  paris: { slug: 'paris', name: 'Paris', unit: 'C', region: 'intl', tz: 'Europe/Paris', station: 'LFPB', lat: 48.9694, lon: 2.4414, resolve_source: 'wunderground' },
-  seattle: { slug: 'seattle', name: 'Seattle', unit: 'F', region: 'us', tz: 'America/Los_Angeles', station: 'KSEA', lat: 47.4502, lon: -122.3088, resolve_source: 'wunderground' },
-  seoul: { slug: 'seoul', name: 'Seoul', unit: 'C', region: 'intl', tz: 'Asia/Seoul', station: 'RKSI', lat: 37.4602, lon: 126.4407, resolve_source: 'wunderground' },
-  shanghai: { slug: 'shanghai', name: 'Shanghai', unit: 'C', region: 'intl', tz: 'Asia/Shanghai', station: 'ZSPD', lat: 31.1443, lon: 121.8083, resolve_source: 'wunderground' },
-  singapore: { slug: 'singapore', name: 'Singapore', unit: 'C', region: 'intl', tz: 'Asia/Singapore', station: 'WSSS', lat: 1.3644, lon: 103.9915, resolve_source: 'wunderground' },
-  'tel-aviv': { slug: 'tel-aviv', name: 'Tel Aviv', unit: 'C', region: 'intl', tz: 'Asia/Jerusalem', station: 'LLBG', lat: 32.0055, lon: 34.8854, resolve_source: 'wunderground' },
-  tokyo: { slug: 'tokyo', name: 'Tokyo', unit: 'C', region: 'intl', tz: 'Asia/Tokyo', station: 'RJTT', lat: 35.5494, lon: 139.7798, resolve_source: 'wunderground' },
-  toronto: { slug: 'toronto', name: 'Toronto', unit: 'C', region: 'intl', tz: 'America/Toronto', station: 'CYYZ', lat: 43.6777, lon: -79.6248, resolve_source: 'wunderground' },
+  milan: { slug: 'milan', name: 'Milan', unit: 'C', region: 'eu', tz: 'Europe/Rome', station: 'LIMC', lat: 45.6306, lon: 8.7281, resolve_source: 'wunderground' },
+  munich: { slug: 'munich', name: 'Munich', unit: 'C', region: 'eu', tz: 'Europe/Berlin', station: 'EDDM', lat: 48.3537, lon: 11.775, resolve_source: 'wunderground' },
+  nyc: { slug: 'nyc', name: 'New York', unit: 'F', region: 'us', tz: 'America/New_York', station: 'KLGA', lat: 40.7772, lon: -73.8726, resolve_source: 'wunderground' },
+  paris: { slug: 'paris', name: 'Paris', unit: 'C', region: 'eu', tz: 'Europe/Paris', station: 'LFPB', lat: 48.9694, lon: 2.4414, resolve_source: 'wunderground' },
+  seattle: { slug: 'seattle', name: 'Seattle', unit: 'F', region: 'us', tz: 'America/Los_Angeles', station: 'KSEA', lat: 47.4447, lon: -122.3144, resolve_source: 'noaa' },
+  seoul: { slug: 'seoul', name: 'Seoul', unit: 'C', region: 'asia', tz: 'Asia/Seoul', station: 'RKSI', lat: 37.4691, lon: 126.4505, resolve_source: 'wunderground' },
+  shanghai: { slug: 'shanghai', name: 'Shanghai', unit: 'C', region: 'asia', tz: 'Asia/Shanghai', station: 'ZSPD', lat: 31.1443, lon: 121.8083, resolve_source: 'wunderground' },
+  singapore: { slug: 'singapore', name: 'Singapore', unit: 'C', region: 'asia', tz: 'Asia/Singapore', station: 'WSSS', lat: 1.3502, lon: 103.994, resolve_source: 'wunderground' },
+  'tel-aviv': { slug: 'tel-aviv', name: 'Tel Aviv', unit: 'C', region: 'asia', tz: 'Asia/Jerusalem', station: 'LLBG', lat: 32.0114, lon: 34.8867, resolve_source: 'noaa' },
+  tokyo: { slug: 'tokyo', name: 'Tokyo', unit: 'C', region: 'asia', tz: 'Asia/Tokyo', station: 'RJTT', lat: 35.5494, lon: 139.7798, resolve_source: 'wunderground' },
+  toronto: { slug: 'toronto', name: 'Toronto', unit: 'C', region: 'ca', tz: 'America/Toronto', station: 'CYYZ', lat: 43.6772, lon: -79.6306, resolve_source: 'wunderground' },
 };
 
 const NAME_TO_SLUG: Record<string, string> = Object.fromEntries(
@@ -153,6 +164,22 @@ export function formatIranDate(isoOrDate: string | Date): string {
     return `${get('year')}-${get('month')}-${get('day')}`;
   } catch {
     return dt.toISOString().slice(0, 10);
+  }
+}
+
+export function getIranHour(isoOrDate: string | Date): number {
+  const dt = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(dt.getTime())) return 0;
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: IRAN_TZ_NAME,
+      hour: '2-digit',
+      hour12: false,
+    }).formatToParts(dt);
+    const h = Number(parts.find((p) => p.type === 'hour')?.value || '0');
+    return h % 24;
+  } catch {
+    return (dt.getUTCHours() + 3) % 24;
   }
 }
 

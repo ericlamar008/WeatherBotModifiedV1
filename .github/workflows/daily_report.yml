@@ -1,12 +1,17 @@
 # مسیر واقعی: .github/workflows/daily_report.yml
-# ارسال گزارش روزانه سود/زیان در تلگرام (فقط معاملات بسته‌شده همان روز به‌وقت ایران -- هرگز پیام تکراری روزهای قبل را نمی‌فرستد)
+# ارسال گزارش روزانه سود/زیان در تلگرام (با تشخیص هوشمند تاریخ ایران حتی در صورت تأخیر کرون GitHub بعد از نیمه‌شب)
 
 name: WeatherBet - گزارش روزانه
 
 on:
   schedule:
     - cron: "17 20 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      report_date:
+        description: "تاریخ گزارش به وقت ایران (اختیاری، فرمت YYYY-MM-DD)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -17,6 +22,11 @@ jobs:
     steps:
       - name: دریافت کد پروژه
         uses: actions/checkout@v4
+
+      - name: همگام‌سازی با آخرین وضعیت واقعی ریموت
+        run: |
+          git fetch origin "${{ github.ref_name }}"
+          git reset --hard "origin/${{ github.ref_name }}"
 
       - name: نصب Node.js
         uses: actions/setup-node@v4
@@ -35,4 +45,6 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          REPORT_DATE: ${{ github.event.inputs.report_date }}
         run: npm run report:daily

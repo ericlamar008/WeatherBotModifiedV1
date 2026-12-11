@@ -1,4 +1,5 @@
 import { dataStore } from '../lib/dataStore';
+import { resolveDailyReportDate } from '../lib/telegramFormatter';
 
 async function sendTelegramMessage(token: string, chatId: string, text: string): Promise<void> {
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -20,10 +21,14 @@ async function sendTelegramMessage(token: string, chatId: string, text: string):
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run');
-  const dateArg = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a)) || process.env.REPORT_DATE || undefined;
+  const explicitDate = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a)) || process.env.REPORT_DATE || undefined;
+  const isScheduled = (process.env.GITHUB_EVENT_NAME || '').trim().toLowerCase() === 'schedule';
+  const now = new Date();
+  const targetDate = resolveDailyReportDate({ now, explicitDate, isScheduled });
 
   dataStore.reload();
-  const reportText = dataStore.buildDailyReportText(dateArg);
+  const reportText = dataStore.buildDailyReportText(targetDate, now);
+  console.log(`[dailyReport] Target Iran date: ${targetDate} (event=${process.env.GITHUB_EVENT_NAME || 'cli'})`);
   console.log(reportText);
 
   if (dryRun) {
