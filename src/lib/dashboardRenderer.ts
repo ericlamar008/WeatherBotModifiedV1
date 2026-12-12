@@ -12,6 +12,7 @@ import {
 } from './calibrationEngine';
 import type { LockRecord, WeatherDataStore } from './dataStore';
 import type { SignalHealthAssessment } from './signalQualityEngine';
+import { getCityClimateDna } from './cityClimateDna';
 import {
   LOCATIONS,
   US_CITIES,
@@ -393,20 +394,36 @@ function submodelBarHtml(m: MarketRecord): string {
   const unitSym = m.unit || '';
   const modelSpread = m.model_spread;
   const obsTemp = m.observed_intraday_temp;
-  if (Object.keys(modelsRaw).length === 0 && !prof && obsTemp == null) return '';
+  const dna = getCityClimateDna(m.city);
+  const tiering = m.signal_tiering || null;
+  if (Object.keys(modelsRaw).length === 0 && !prof && obsTemp == null && !tiering?.badgeLabel) return '';
 
   const chips: string[] = [];
   const bestM = prof?.best_submodel || null;
   const worstM = prof?.worst_submodel || null;
-  const weights = prof?.submodel_weights || {};
+  const weights = (m.dna_weights && Object.keys(m.dna_weights).length > 0 ? m.dna_weights : prof?.submodel_weights) || {};
+  const shadowSet = new Set(dna.shadowModels);
+
+  chips.push(
+    `<span class="sm-chip" style="background:#f8fafc;color:#334155;border-color:#cbd5e1;font-weight:600;direction:rtl" title="پروفایل اقلیمی اختصاصی ایستگاه و ساعت اوج روزانه ~${dna.peakHourLocal}:00">🧬 ${escapeHtml(dna.climateLabelFa)}</span>`,
+  );
 
   for (const [mname, mval] of Object.entries(modelsRaw)) {
     if (mval == null) continue;
     let cls = 'sm-chip';
     if (bestM === mname) cls += ' sm-best';
     else if (worstM === mname && bestM !== mname) cls += ' sm-worst';
-    const wPct = mname in weights ? ` (${Math.round(weights[mname] * 100)}%)` : '';
-    chips.push(`<span class="${cls}">${escapeHtml(mname.toUpperCase())}: ${Number(mval).toFixed(1)}${escapeHtml(unitSym)}${wPct}</span>`);
+    const hasActiveW = mname in weights && Number(weights[mname]) > 0.005;
+    const isShadowOnly = shadowSet.has(mname) && !hasActiveW;
+    const wPct = hasActiveW
+      ? ` (${Math.round(weights[mname] * 100)}%)`
+      : isShadowOnly
+        ? ' (سایه)'
+        : '';
+    const extraStyle = isShadowOnly ? ' style="opacity:0.78;border-style:dashed"' : '';
+    chips.push(
+      `<span class="${cls}"${extraStyle}>${escapeHtml(mname.toUpperCase())}: ${Number(mval).toFixed(1)}${escapeHtml(unitSym)}${wPct}</span>`,
+    );
   }
   if (modelSpread != null && Number(modelSpread) > 0) {
     chips.push(
@@ -430,13 +447,35 @@ function submodelBarHtml(m: MarketRecord): string {
       `<span class="sm-chip" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44;font-weight:600;direction:rtl">📡 اکنون‌نمایی زنده: ${escapeHtml(m.intraday_nowcast_reason)}</span>`,
     );
   }
+  if (tiering?.badgeLabel) {
+    const isGolden = tiering.tier === 'GOLDEN';
+    const badgeBg = isGolden ? '#fef9c3' : '#eef2ff';
+    const badgeColor = isGolden ? '#854d0e' : '#3730a3';
+    const badgeBorder = isGolden ? '#eab30888' : '#6366f166';
+    const badgeTitle = tiering.twoBucketSuggestion
+      ? tiering.twoBucketSuggestion.reason
+      : tiering.goldenReasons.join(' • ');
+    chips.push(
+      `<span class="sm-chip" style="background:${badgeBg};color:${badgeColor};border-color:${badgeBorder};font-weight:700;direction:rtl" title="${escapeHtml(badgeTitle)}">${escapeHtml(tiering.badgeLabel)}</span>`,
+    );
+  }
+  if (tiering?.marketDivergenceWarning) {
+    chips.push(
+      `<span class="sm-chip" style="background:#fff7ed;color:#c2410c;border-color:#ea580c66;font-weight:700;direction:rtl">⚠️ ${escapeHtml(tiering.marketDivergenceWarning)}</span>`,
+    );
+  }
   if (m.diurnal_warning) {
     chips.push(
       `<span class="sm-chip" style="background:var(--red-bg);color:var(--red);border-color:#dc262655;font-weight:700;direction:rtl">⚠️ ${escapeHtml(m.diurnal_warning)}</span>`,
     );
   }
   const leftHtml = chips.length > 0 ? `<div><b style="color:var(--text)">زیرمدل‌های هواشناسی:</b> ${chips.join('')}</div>` : '';
-  const rightHtml = prof ? `<div>💡 <b style="color:var(--text)">وضعیت گیت:</b> ${escapeHtml(prof.gate_reason)}</div>` : '';
+  const gateText = m.dna_reason
+    ? prof?.gate_reason
+      ? `${m.dna_reason} | ${prof.gate_reason}`
+      : m.dna_reason
+    : prof?.gate_reason || '';
+  const rightHtml = gateText ? `<div>💡 <b style="color:var(--text)">وضعیت مدل:</b> ${escapeHtml(gateText)}</div>` : '';
   return `<div class="submodel-bar">${leftHtml}${rightHtml}</div>`;
 }
 
@@ -1478,7 +1517,7 @@ tr:hover td{background:rgba(246,248,251,0.65)}
         آخرین به‌روزرسانی: <b class="ltr-inline" style="color:var(--text)">${escapeHtml(lastUpdateStr)}</b> (به وقت ایران)
         <span class="time-note relative-time" data-ts="${escapeHtml(lastScan.iso || '')}" data-kind="${escapeHtml(lastScan.kindLabel)}">${lastScan.iso ? '' : 'بدون سابقهٔ اسکن'}</span>
         <br>
-        مجهز به <b>اسکن‌های ۳ ساعته با مدل‌های منطقه‌ای (ICON / Meteo-France / JMA)</b> + <b>اکنون‌نمایی زنده METAR</b> + <b>گیت کالیبراسیون هوشمند (بدون آسیب به شهرهای قوی)</b>
+        مجهز به <b>مدل اختصاصی اقلیم هر شهر (Climate DNA + چرخش فصلی + ECMWF / ICON / HRRR / AIFS)</b> + <b>اکنون‌نمایی زنده METAR</b> + <b>سطح‌بندی سیگنال (بدون آسیب به شهرهای قوی)</b>
       </div>
 
       <div class="toolbar">

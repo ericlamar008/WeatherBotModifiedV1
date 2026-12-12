@@ -36,6 +36,12 @@ import {
   type RawMetarObservation,
 } from '../lib/intradayNowcast';
 import { fetchLiveOrderbookL2 } from '../lib/clobOrderbookService';
+import {
+  computeCityDnaAdaptiveModel,
+  getCityClimateDna,
+  isArchiveTaintedRecord,
+  type HistoricalSubmodelDay,
+} from '../lib/cityClimateDna';
 
 const ROOT_DIR = process.cwd();
 const DATA_DIR = path.join(ROOT_DIR, 'data');
@@ -683,6 +689,54 @@ function loadCityRecentResiduals(): Map<string, number[]> {
   return out;
 }
 
+function loadCleanCitySubmodelHistory(): Map<string, HistoricalSubmodelDay[]> {
+  const byKey = new Map<string, HistoricalSubmodelDay[]>();
+  if (!fs.existsSync(MARKETS_DIR)) return byKey;
+
+  for (const file of fs.readdirSync(MARKETS_DIR)) {
+    if (!file.endsWith('.json')) continue;
+    try {
+      const mkt = JSON.parse(fs.readFileSync(path.join(MARKETS_DIR, file), 'utf-8')) as MarketRecord &
+        Record<string, unknown>;
+      if (mkt.status !== 'resolved' || mkt.actual_temp == null) continue;
+      const city = String(mkt.city || '').trim();
+      const date = String(mkt.date || '').trim();
+      if (!city || !date) continue;
+      const isMin = file.endsWith('_min.json') || mkt.market_type === 'min';
+      if (
+        isArchiveTaintedRecord({
+          city,
+          date,
+          isMin,
+          actual_temp: Number(mkt.actual_temp),
+          observed_intraday_temp: mkt.observed_intraday_temp != null ? Number(mkt.observed_intraday_temp) : null,
+          resolution_actual_source: mkt.resolution_actual_source ?? null,
+        })
+      ) {
+        continue;
+      }
+      const modelsRaw = mkt.model_means_raw || {};
+      if (Object.keys(modelsRaw).length === 0) continue;
+      const key = `${city}|${isMin ? 'min' : 'max'}`;
+      const arr = byKey.get(key) || [];
+      arr.push({
+        date,
+        actual: Number(mkt.actual_temp),
+        modelsRaw,
+      });
+      byKey.set(key, arr);
+    } catch {
+      // ignore malformed market files
+    }
+  }
+
+  for (const [key, rows] of byKey.entries()) {
+    rows.sort((a, b) => a.date.localeCompare(b.date));
+    byKey.set(key, rows.slice(-16));
+  }
+  return byKey;
+}
+
 async function scanCityMarkets(
   loc: CityLocation,
   dates: string[],
@@ -692,6 +746,7 @@ async function scanCityMarkets(
   hkoReading: HkoOfficialReading | null,
   hkoNineDay: HkoNineDayForecastMap,
   cityResiduals: Map<string, number[]>,
+  cleanSubmodelHistory: Map<string, HistoricalSubmodelDay[]>,
   now: Date,
 ): Promise<number> {
   const { localDate: localToday } = getLocalDateAndHour(loc.tz, now);
@@ -732,16 +787,20 @@ async function scanCityMarkets(
       // Preserve prior models only if Open-Meteo completely failed for this city/date
       const effectiveModelMeans =
         Object.keys(modelMeans).length > 0 ? modelMeans : (existing?.model_means_raw || {});
+      const histKey = `${loc.slug}|${isMin ? 'min' : 'max'}`;
+      const cleanHist = (cleanSubmodelHistory.get(histKey) || []).filter((h) => h.date < dateStr);
+      const dnaRes = computeCityDnaAdaptiveModel({
+        citySlug: loc.slug,
+        unit: loc.unit,
+        isMin,
+        modelMeansRaw: effectiveModelMeans,
+        cleanHistory: cleanHist,
+      });
       const robust = computeRobustConsensus(effectiveModelMeans, loc.slug, loc.unit, isMin);
       const geoBase = computeGeoPhysicalBaseMean(effectiveModelMeans, loc.slug, loc.unit, isMin);
-      if (geoBase.mean == null && robust.mean == null && existing?.forecast_mean == null) continue;
-
-      const rawShadowMean =
-        geoBase.mean != null
-          ? geoBase.mean
-          : robust.mean != null
-            ? robust.mean
-            : Number(existing?.forecast_mean_shadow ?? existing?.forecast_mean ?? 0);
+      if (dnaRes.forecastMean == null && geoBase.mean == null && robust.mean == null && existing?.forecast_mean == null) {
+        continue;
+      }
 
       const horizonDays = Math.max(
         0,
@@ -749,18 +808,40 @@ async function scanCityMarkets(
       );
       const calKey = `${loc.slug}${isMin ? '_min' : ''}_D${horizonDays}`;
       const calEntry = calibration[calKey] || calibration[`${loc.slug}_D${horizonDays}`] || {};
-      let bias = resolveEffectiveCalibrationBias(calEntry);
-      if (geoBase.overrideBias != null && calEntry.source !== 'smart_gated_14d_auto') {
-        bias = geoBase.overrideBias;
-      }
-      const regimeAdj = geoBase.useSingleBudget
-        ? 0
-        : computeRegimeDriftAdjustment(cityResiduals.get(`${loc.slug}|${isMin ? 'min' : 'max'}`) || []);
       const defaultSigma = loc.unit === 'F' ? 2.1 : 1.25;
-      const spreadVal = robust.spread;
       const baseSigma = Number(calEntry.sigma ?? defaultSigma);
+
+      let rawShadowMean: number;
+      let bias: number;
+      let spreadVal: number;
+      let calibratedMean: number;
+      let dnaApplied = false;
+
+      if (dnaRes.forecastMean != null && dnaRes.shadowMean != null) {
+        dnaApplied = true;
+        rawShadowMean = dnaRes.shadowMean;
+        bias = dnaRes.appliedBias;
+        spreadVal = dnaRes.spread;
+        calibratedMean = dnaRes.forecastMean;
+      } else {
+        rawShadowMean =
+          geoBase.mean != null
+            ? geoBase.mean
+            : robust.mean != null
+              ? robust.mean
+              : Number(existing?.forecast_mean_shadow ?? existing?.forecast_mean ?? 0);
+        bias = resolveEffectiveCalibrationBias(calEntry);
+        if (geoBase.overrideBias != null && calEntry.source !== 'smart_gated_14d_auto') {
+          bias = geoBase.overrideBias;
+        }
+        const regimeAdj = geoBase.useSingleBudget
+          ? 0
+          : computeRegimeDriftAdjustment(cityResiduals.get(histKey) || []);
+        spreadVal = robust.spread;
+        calibratedMean = Number((rawShadowMean + bias + regimeAdj).toFixed(2));
+      }
+
       const sigma = computeDynamicSpreadSigma(baseSigma, spreadVal, loc.unit);
-      const calibratedMean = Number((rawShadowMean + bias + regimeAdj).toFixed(2));
 
       const obsInfo = resolveStationIntradayObservation({
         loc,
@@ -915,6 +996,10 @@ async function scanCityMarkets(
         forecast_mean: calibratedMean,
         forecast_mean_shadow: rawShadowMean,
         applied_calibration_bias: bias,
+        dna_applied: dnaApplied,
+        dna_regime_reset: dnaRes.regimeResetDetected,
+        dna_reason: dnaApplied ? dnaRes.reason : null,
+        dna_weights: dnaApplied ? dnaRes.weights : undefined,
         sigma,
         sigma_spread_applied: true,
         model_means_raw: effectiveModelMeans,
@@ -1271,6 +1356,7 @@ async function main(): Promise<void> {
   }
 
   const cityResiduals = loadCityRecentResiduals();
+  const cleanSubmodelHistory = loadCleanCitySubmodelHistory();
   let totalUpdated = 0;
   // Batch size 2 + 200ms pacing avoids Open-Meteo HTTP 429 model dropouts
   await runInBatches(
@@ -1286,6 +1372,7 @@ async function main(): Promise<void> {
         hkoReading,
         hkoNineDay,
         cityResiduals,
+        cleanSubmodelHistory,
         now,
       );
       totalUpdated += count;
@@ -1298,82 +1385,153 @@ async function main(): Promise<void> {
 }
 
 /**
- * Safe Do-No-Harm online calibration updater:
- * Unfreezes zeroed/stale calibration entries (e.g., tel-aviv_D0, jeddah_D0, mexico-city_D0)
- * ONLY when recent 14-21 day residuals in accuracy_report.csv show a statistically consistent
- * directional bias (>= 60% same sign & >= deadband) AND the city's current exact-hit rate is < 50%.
+ * Safe Do-No-Harm online calibration updater (MAX + MIN):
+ * - Excludes Open-Meteo Archive-contaminated settlements before estimating residuals
+ * - Handles BOTH MAX and MIN markets
+ * - Allows frozen (0) AND stale non-zero summer/autumn entries to self-heal toward a damped,
+ *   city-capped EWMA ONLY when recent hit rate is < 50%, residual direction is consistent,
+ *   AND walk-forward MAE strictly improves by >= 4% without losing hits.
  * Strong cities (>= 50% hit) are NEVER touched so there is zero risk of regression.
  */
 function refreshFrozenCalibrationEntries(calibration: CalibrationMap, now: Date): number {
   if (!fs.existsSync(ACCURACY_CSV)) return 0;
+
+  // Build set of archive-tainted market keys from saved market JSONs
+  const taintedKeys = new Set<string>();
+  if (fs.existsSync(MARKETS_DIR)) {
+    for (const file of fs.readdirSync(MARKETS_DIR)) {
+      if (!file.endsWith('.json')) continue;
+      try {
+        const mkt = JSON.parse(fs.readFileSync(path.join(MARKETS_DIR, file), 'utf-8')) as MarketRecord &
+          Record<string, unknown>;
+        const city = String(mkt.city || '').trim();
+        const date = String(mkt.date || '').trim();
+        const isMin = file.endsWith('_min.json') || mkt.market_type === 'min';
+        if (
+          city &&
+          date &&
+          isArchiveTaintedRecord({
+            city,
+            date,
+            isMin,
+            actual_temp: mkt.actual_temp != null ? Number(mkt.actual_temp) : null,
+            observed_intraday_temp: mkt.observed_intraday_temp != null ? Number(mkt.observed_intraday_temp) : null,
+            resolution_actual_source: mkt.resolution_actual_source ?? null,
+          })
+        ) {
+          taintedKeys.add(`${city}|${date}|${isMin ? 'min' : 'max'}`);
+        }
+      } catch {
+        // ignore malformed
+      }
+    }
+  }
+
   const lines = fs.readFileSync(ACCURACY_CSV, 'utf-8').trim().split(/\r?\n/).slice(1);
-  const byCity = new Map<string, Array<{ date: string; f: number; a: number; err: number }>>();
+  const bySeries = new Map<string, Array<{ date: string; f: number; a: number; err: number }>>();
 
   for (const l of lines) {
     const c = parseCsvLine(l);
-    if (c.length < 9 || c[2].trim() === 'کمینه') continue;
+    if (c.length < 9) continue;
     const slug = getCitySlugFromName(c[0].trim());
+    const date = c[1].trim();
+    const isMin = c[2].trim() === 'کمینه';
     const f = Number(c[4]);
     const a = Number(c[6]);
-    if (!Number.isFinite(f) || !Number.isFinite(a)) continue;
-    const arr = byCity.get(slug) || [];
-    arr.push({ date: c[1].trim(), f, a, err: a - f });
-    byCity.set(slug, arr);
+    if (!slug || !date || !Number.isFinite(f) || !Number.isFinite(a)) continue;
+
+    // Skip archive-tainted records
+    if (
+      taintedKeys.has(`${slug}|${date}|${isMin ? 'min' : 'max'}`) ||
+      isArchiveTaintedRecord({ city: slug, date, isMin, actual_temp: a })
+    ) {
+      continue;
+    }
+
+    const seriesKey = `${slug}|${isMin ? 'min' : 'max'}`;
+    const arr = bySeries.get(seriesKey) || [];
+    arr.push({ date, f, a, err: a - f });
+    bySeries.set(seriesKey, arr);
   }
 
   let updated = 0;
-  for (const [slug, arr] of byCity.entries()) {
+  for (const [seriesKey, arr] of bySeries.entries()) {
+    const [slug, mtype] = seriesKey.split('|');
+    const isMin = mtype === 'min';
     arr.sort((x, y) => x.date.localeCompare(y.date));
     const recent = arr.slice(-21);
-    if (recent.length < 10) continue;
+    if (recent.length < 8) continue;
 
     const isUs = US_CITIES.has(slug);
+    const dna = getCityClimateDna(slug);
     const hits = recent.filter((r) => isExactBucketHit(r.f, r.a, isUs)).length;
     const hitRate = hits / recent.length;
-    // DO-NO-HARM: never mutate already strong cities
+    // DO-NO-HARM: never mutate already strong series
     if (hitRate >= 0.5) continue;
 
     const deadband = isUs ? 0.5 : 0.24;
-    const maxCap = isUs ? 0.75 : 0.4;
+    const maxCap = Math.min(isUs ? 1.5 : 1.0, dna.biasCap);
+
+    // Seasonal regime check: if last 5d flipped sign vs earlier window, compute EWMA on last 5d only
+    let evalWindow = recent;
+    if (recent.length >= 10) {
+      const oldPart = recent.slice(0, -5);
+      const newPart = recent.slice(-5);
+      const oldMean = oldPart.reduce((s, r) => s + r.err, 0) / oldPart.length;
+      const newMean = newPart.reduce((s, r) => s + r.err, 0) / newPart.length;
+      if (oldMean * newMean < 0 && Math.abs(oldMean - newMean) > (isUs ? 1.0 : 0.55)) {
+        evalWindow = newPart;
+      }
+    }
 
     let ewma = 0;
     let wSum = 0;
-    for (let k = 0; k < recent.length; k++) {
-      const w = Math.exp(-0.12 * (recent.length - 1 - k));
-      ewma += w * recent[k].err;
+    for (let k = 0; k < evalWindow.length; k++) {
+      const w = Math.exp(-0.15 * (evalWindow.length - 1 - k));
+      ewma += w * evalWindow[k].err;
       wSum += w;
     }
     ewma /= wSum;
     const sameSignFrac =
-      recent.filter((r) => (ewma >= 0 ? r.err > 0 : r.err < 0)).length / recent.length;
+      evalWindow.filter((r) => (ewma >= 0 ? r.err > 0 : r.err < 0)).length / evalWindow.length;
 
-    if (Math.abs(ewma) < deadband || sameSignFrac < 0.6) continue;
+    if (Math.abs(ewma) < deadband || sameSignFrac < dna.sameSignMin) continue;
 
     // Validate on the recent window that applying a damped correction strictly lowers MAE & doesn't lose hits
-    const stepDelta = Number(Math.max(-maxCap, Math.min(maxCap, ewma * 0.6)).toFixed(3));
+    const stepDelta = Number(Math.max(-maxCap, Math.min(maxCap, ewma * 0.55)).toFixed(3));
     let baseMae = 0;
     let newMae = 0;
     let newHits = 0;
-    for (const r of recent) {
+    for (const r of evalWindow) {
       baseMae += Math.abs(r.a - r.f);
       newMae += Math.abs(r.a - (r.f + stepDelta));
       if (isExactBucketHit(r.f + stepDelta, r.a, isUs)) newHits++;
     }
-    if (newMae >= baseMae * 0.96 || newHits < hits) continue;
+    const evalHits = evalWindow.filter((r) => isExactBucketHit(r.f, r.a, isUs)).length;
+    if (newMae >= baseMae * 0.96 || newHits < evalHits) continue;
 
     for (const h of [0, 1]) {
-      const key = `${slug}_D${h}`;
-      const entry = calibration[key];
-      if (!entry) continue;
-      // STRICT DO-NO-HARM: ONLY unfreeze entries that were frozen at 0 (or previously auto-unfrozen),
-      // and write non-cumulatively so calibrated cities (Chicago, Dallas, Ankara, etc.) are NEVER drifted.
-      const curBias = Number(entry.bias ?? 0);
-      const isFrozenOrAuto = Math.abs(curBias) < 0.05 || entry.source === 'smart_gated_14d_auto';
-      if (!isFrozenOrAuto) continue;
+      const key = `${slug}${isMin ? '_min' : ''}_D${h}`;
+      const existingEntry = calibration[key];
+      if (!existingEntry && !isMin) continue;
 
-      const nextBias = Number(
-        Math.max(-maxCap, Math.min(maxCap, stepDelta * (h === 0 ? 1.0 : 0.75))).toFixed(3),
-      );
+      const entry =
+        existingEntry ||
+        (calibration[key] = {
+          bias: 0,
+          sigma: isUs ? 2.1 : 1.25,
+          n: evalWindow.length,
+          source: 'smart_gated_14d_auto',
+        });
+
+      const curBias = Number(entry.bias ?? 0);
+      // Allow frozen entries OR stale non-zero entries whose current bias is actively hurting accuracy
+      const isFrozenOrAuto = Math.abs(curBias) < 0.05 || entry.source === 'smart_gated_14d_auto';
+      const targetBias = isFrozenOrAuto
+        ? stepDelta * (h === 0 ? 1.0 : 0.75)
+        : curBias + stepDelta * (h === 0 ? 0.5 : 0.35);
+      const nextBias = Number(Math.max(-maxCap, Math.min(maxCap, targetBias)).toFixed(3));
+
       if (Math.abs(nextBias - curBias) >= 0.05) {
         entry.bias = nextBias;
         entry.live_bias_raw = nextBias;

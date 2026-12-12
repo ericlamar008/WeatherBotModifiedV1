@@ -6,6 +6,14 @@ import {
   lookupInterpolatedHourlyTemp,
 } from './intradayNowcast';
 import {
+  computeCityDnaAdaptiveModel,
+  evaluateSignalTiering,
+  getCityClimateDna,
+  isArchiveTaintedRecord,
+  type HistoricalSubmodelDay,
+  type SignalTieringAssessment,
+} from './cityClimateDna';
+import {
   GEM_PRUNED_CITIES,
   GEO_UPGRADED_CITIES,
   LOCATIONS,
@@ -72,6 +80,9 @@ export interface CityFormProfile {
   bma_rescue_active: boolean;
   bma_val_mae: number | null;
   cal_val_mae: number | null;
+  climate_label?: string;
+  clean_history_count?: number;
+  clean_history?: HistoricalSubmodelDay[];
 }
 
 export interface DistributionBucket {
@@ -145,6 +156,13 @@ export interface MarketRecord {
   full_distribution?: DistributionBucket[];
   committed_allocation?: Array<{ role?: string; market_id?: string | number }> | null;
   live_allocation?: Array<{ role?: string; market_id?: string | number }> | null;
+  horizon_days?: number | null;
+  resolution_actual_source?: string | null;
+  dna_applied?: boolean;
+  dna_regime_reset?: boolean;
+  dna_reason?: string | null;
+  dna_weights?: Record<string, number> | null;
+  signal_tiering?: SignalTieringAssessment | null;
   city_form?: CityFormProfile | null;
   smart_forecast_mean?: number | null;
   smart_sigma?: number;
@@ -464,12 +482,28 @@ export function buildCityFormProfiles(
       forecastCal: number;
       modelsRaw: Record<string, number | null>;
     }> = [];
+    const cleanHistory: HistoricalSubmodelDay[] = [];
+    const cityDna = getCityClimateDna(slug);
+    const dnaAllowedModels = new Set(cityDna.nwpModels.map((nm) => nm.key));
 
     for (const r of records) {
       if (r.date < '2026-09-25') continue;
       const mkt = marketByKey.get(`${slug}|${r.date}|${mtype}`);
       if (!mkt) continue;
       const actual = r.actual_temp;
+      // Exclude Open-Meteo Archive-contaminated settlements from submodel & calibration training!
+      if (
+        isArchiveTaintedRecord({
+          city: slug,
+          date: r.date,
+          isMin: mtype === 'min',
+          actual_temp: actual,
+          observed_intraday_temp: mkt.observed_intraday_temp ?? null,
+          resolution_actual_source: mkt.resolution_actual_source ?? null,
+        })
+      ) {
+        continue;
+      }
       const fCal = mkt.forecast_mean;
       const fSh = mkt.forecast_mean_shadow;
       if (fCal != null && fSh != null) {
@@ -488,6 +522,9 @@ export function buildCityFormProfiles(
           submodelErrs[mname].push(Math.abs(Number(mval) - actual));
           submodelSignedErrs[mname].push(actual - Number(mval));
         }
+      }
+      if (validModelCount >= 1) {
+        cleanHistory.push({ date: r.date, actual, modelsRaw });
       }
       if (fCal != null && validModelCount >= 2) {
         resolvedWithModels.push({
@@ -540,7 +577,8 @@ export function buildCityFormProfiles(
         submodelRmses[mname] = mRmse;
         submodelBiases[mname] = mBias;
         submodelDebiasedMses[mname] = mDebiasedMse;
-        if (mMae < bestMae) {
+        const isActiveDnaModel = dnaAllowedModels.has(mname) && !cityDna.shadowModels.includes(mname);
+        if (isActiveDnaModel && mMae < bestMae) {
           bestMae = mMae;
           bestSubmodel = mname;
         }
@@ -556,8 +594,15 @@ export function buildCityFormProfiles(
       const minRmse = Math.max(0.25, Math.sqrt(Math.min(...mseVals)));
       const varFloor = isUs ? 0.25 : 0.1;
       const rawW: Record<string, number> = {};
+      const dnaPrior = mtype === 'min' ? cityDna.minPrior : cityDna.maxPrior;
       for (const [mname, mseVal] of Object.entries(submodelDebiasedMses)) {
-        if (mtype === 'max' && mname === 'gem' && GEM_PRUNED_CITIES.has(slug)) {
+        // Respect each city's Climate DNA: never give weight to banned models (e.g. JMA, toxic MF)
+        // and only prune GEM when DNA excludes it (allowing GEM for Mexico City & Seattle!).
+        if (!dnaAllowedModels.has(mname) && !(mname in dnaPrior)) {
+          rawW[mname] = 0;
+          continue;
+        }
+        if (cityDna.shadowModels.includes(mname)) {
           rawW[mname] = 0;
           continue;
         }
@@ -712,6 +757,9 @@ export function buildCityFormProfiles(
       bma_rescue_active: bmaRescueActive,
       bma_val_mae: bmaValMae,
       cal_val_mae: calValMae,
+      climate_label: cityDna.climateLabelFa,
+      clean_history_count: cleanHistory.length,
+      clean_history: cleanHistory.slice(-16),
     });
   }
 
@@ -737,24 +785,23 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
 
   let smartMean: number | null = fCal != null ? Number(fCal) : null;
 
-  const bmaWeights = profile?.submodel_weights || {};
+  const cityDna = getCityClimateDna(citySlug);
+  const dnaAllowedSet = new Set(cityDna.nwpModels.map((nm) => nm.key));
+  const dnaPriorMap = isMinMkt ? cityDna.minPrior : cityDna.maxPrior;
+  const bmaWeights = enriched.dna_weights || profile?.submodel_weights || {};
   const validModels: Record<string, number> = {};
   for (const [mk, mv] of Object.entries(modelsRaw)) {
-    if (mv != null && !(!isMinMkt && GEM_PRUNED_CITIES.has(citySlug) && mk === 'gem')) {
-      validModels[mk] = Number(mv);
-    }
+    if (mv == null || !Number.isFinite(Number(mv))) continue;
+    if (cityDna.shadowModels.includes(mk)) continue;
+    if (!dnaAllowedSet.has(mk) && !(mk in dnaPriorMap)) continue;
+    validModels[mk] = Number(mv);
   }
-
-  if ('gem' in validModels && Object.keys(validModels).length >= 3) {
-    const others = Object.entries(validModels)
-      .filter(([k]) => k !== 'gem')
-      .map(([, v]) => v)
-      .sort((a, b) => a - b);
-    const mid = Math.floor(others.length / 2);
-    const medOther = others.length % 2 === 1 ? others[mid] : 0.5 * (others[mid - 1] + others[mid]);
-    const outlierThresh = unitNorm === 'F' ? 2.7 : 1.5;
-    if (Math.abs(validModels.gem - medOther) > outlierThresh) {
-      delete validModels.gem;
+  // Fallback if legacy market only contains models outside DNA prior
+  if (Object.keys(validModels).length === 0) {
+    for (const [mk, mv] of Object.entries(modelsRaw)) {
+      if (mv != null && Number.isFinite(Number(mv)) && mk !== 'jma') {
+        validModels[mk] = Number(mv);
+      }
     }
   }
 
@@ -764,7 +811,7 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
     let wSum = 0;
     let vSum = 0;
     for (const [mk, mv] of validEntries) {
-      const w = Number(bmaWeights[mk] ?? 1.0 / validEntries.length);
+      const w = Number(bmaWeights[mk] ?? dnaPriorMap[mk] ?? 1.0 / validEntries.length);
       if (w <= 0) continue;
       vSum += mv * w;
       wSum += w;
@@ -774,7 +821,7 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
       if (modelSpread == null && validEntries.length >= 2) {
         let varS = 0;
         for (const [mk, mv] of validEntries) {
-          const w = Number(bmaWeights[mk] ?? 0);
+          const w = Number(bmaWeights[mk] ?? dnaPriorMap[mk] ?? 0);
           if (w > 0) varS += (w / wSum) * (mv - bmaMean) * (mv - bmaMean);
         }
         modelSpread = Number(Math.sqrt(Math.max(0, varS)).toFixed(3));
@@ -783,7 +830,10 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
   }
   enriched.model_spread = modelSpread;
 
-  if (profile && fCal != null) {
+  if (enriched.dna_applied && fCal != null) {
+    // Unified path: weatherScan already ran Per-City Climate DNA + Seasonal Regime-Shift Engine
+    smartMean = Number(Number(fCal).toFixed(2));
+  } else if (profile && fCal != null) {
     const gd = profile.gate_decision;
     if (gd === 'smart_submodel_blend' && profile.bma_rescue_active) {
       const bmaVal = computeDebiasedBmaForecast(
@@ -796,6 +846,26 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
       );
       if (bmaVal != null) {
         smartMean = Number((0.65 * bmaVal + 0.35 * Number(fCal)).toFixed(2));
+      } else {
+        smartMean = Number(Number(fCal).toFixed(2));
+      }
+    } else if (
+      Object.keys(modelsRaw).length >= 2 &&
+      (profile.recent_hit_pct < 55 || isMinMkt || Math.abs(Number(enriched.applied_calibration_bias ?? 0)) >= 0.5)
+    ) {
+      // Seamless bridge for legacy open markets not yet re-scanned by DNA engine
+      const dnaRes = computeCityDnaAdaptiveModel({
+        citySlug,
+        unit: unitNorm,
+        isMin: isMinMkt,
+        modelMeansRaw: modelsRaw,
+        cleanHistory: profile.clean_history || [],
+      });
+      if (dnaRes.forecastMean != null) {
+        smartMean = dnaRes.forecastMean;
+        enriched.dna_weights = dnaRes.weights;
+        enriched.dna_reason = dnaRes.reason;
+        enriched.dna_regime_reset = dnaRes.regimeResetDetected;
       } else {
         smartMean = Number(Number(fCal).toFixed(2));
       }
@@ -886,6 +956,7 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
         appliedCalibrationBias: appliedBias,
         metarObsAgeMinutes,
         isProxyStation,
+        peakHourLocal: cityDna.peakHourLocal,
       });
       smartMean = nowcast.adjustedMean;
       sigma = nowcast.adjustedSigma;
@@ -1017,6 +1088,26 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
     for (const b of fullDist) {
       b.is_smart_main = String(b.market_id) === bestId;
     }
+
+    const unitSym = unitNorm === 'F' ? '°F' : '°C';
+    const inferredHorizon =
+      enriched.horizon_days != null && Number.isFinite(Number(enriched.horizon_days))
+        ? Number(enriched.horizon_days)
+        : loc && enriched.date === getLocalDateAndHour(loc.tz).localDate
+          ? 0
+          : 1;
+    enriched.signal_tiering = evaluateSignalTiering({
+      citySlug,
+      unit: unitNorm,
+      isMin: isMinMkt,
+      horizonDays: inferredHorizon,
+      forecastMean: smartMean,
+      modelSpread: modelSpread,
+      observedIntradayTemp: obsBound != null ? Number(obsBound) : null,
+      isProxyObs: isProxyStation,
+      buckets: fullDist,
+      labelForBucket: (b) => labelForRange(b.range, unitSym),
+    });
   }
 
   return enriched;

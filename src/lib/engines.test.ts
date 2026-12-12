@@ -617,20 +617,20 @@ describe('Bug-fix regressions (Profit Ratchet & Daily Report)', () => {
 });
 
 describe('Accuracy Upgrade & Intraday METAR Nowcast Engine', () => {
-  it('selects regional high-resolution NWP models for Europe/Med and East/SE Asia', () => {
+  it('selects per-city Climate DNA vetted NWP models without toxic JMA or MeteoFrance', () => {
     const tlv = selectRegionalNwpModels('tel-aviv').map((m) => m.key);
-    assert.ok(tlv.includes('ecmwf') && tlv.includes('gfs') && tlv.includes('icon') && tlv.includes('meteofrance'));
-    assert.ok(!tlv.includes('jma'));
+    assert.ok(tlv.includes('ecmwf') && tlv.includes('icon'));
+    assert.ok(!tlv.includes('jma') && !tlv.includes('meteofrance'));
 
     const kl = selectRegionalNwpModels('kuala-lumpur').map((m) => m.key);
-    assert.ok(kl.includes('icon') && kl.includes('jma'));
-    assert.ok(!kl.includes('meteofrance'));
+    assert.ok(kl.includes('ecmwf') && kl.includes('icon'));
+    assert.ok(!kl.includes('jma') && !kl.includes('meteofrance'));
 
     const chi = selectRegionalNwpModels('chicago').map((m) => m.key);
-    assert.deepEqual(chi, ['ecmwf', 'gfs', 'icon', 'gem', 'hrrr']);
+    assert.ok(chi.includes('ecmwf') && chi.includes('icon') && chi.includes('hrrr'));
 
-    const bue = selectRegionalNwpModels('buenos-aires').map((m) => m.key);
-    assert.deepEqual(bue, ['ecmwf', 'gfs', 'icon', 'gem']);
+    const mil = selectRegionalNwpModels('milan').map((m) => m.key);
+    assert.ok(mil.includes('aifs'), 'hard microclimate cities include shadow ECMWF AIFS in same batch');
   });
 
   it('maps Hong Kong HKO to VHHH ICAO station for live METAR', () => {
@@ -1058,45 +1058,46 @@ describe('Forensic Fixes: Local-Date METAR, HKO Protection, Batched Open-Meteo, 
     assert.ok((enrichedIst.smart_sigma ?? 0) >= 0.9, `expected floored/spread-aware sigma >= 0.9, got ${enrichedIst.smart_sigma}`);
   });
 
-  it('parses single batched Open-Meteo multi-model response cleanly with hourly consensus', async () => {
+  it('parses single batched Open-Meteo multi-model response cleanly with hourly consensus and shadow exclusion', async () => {
     const { parseOpenMeteoMultiModelResponse, selectRegionalNwpModels, lookupInterpolatedHourlyTemp } = await import(
       './intradayNowcast'
     );
-    const models = selectRegionalNwpModels('istanbul');
+    const models = selectRegionalNwpModels('chicago');
     const parsed = parseOpenMeteoMultiModelResponse(
       {
         daily: {
           time: ['2026-12-02'],
-          temperature_2m_max_ecmwf_ifs025: [6.9],
-          temperature_2m_min_ecmwf_ifs025: [3.6],
-          temperature_2m_max_gfs_seamless: [8.3],
-          temperature_2m_min_gfs_seamless: [5.2],
-          temperature_2m_max_icon_seamless: [6.8],
-          temperature_2m_min_icon_seamless: [4.2],
-          temperature_2m_max_gem_seamless: [6.8],
-          temperature_2m_min_gem_seamless: [4.4],
-          temperature_2m_max_meteofrance_seamless: [8.2],
-          temperature_2m_min_meteofrance_seamless: [5.0],
+          temperature_2m_max_ecmwf_ifs025: [36.9],
+          temperature_2m_min_ecmwf_ifs025: [23.6],
+          temperature_2m_max_gfs_seamless: [38.3],
+          temperature_2m_min_gfs_seamless: [25.2],
+          temperature_2m_max_icon_seamless: [36.8],
+          temperature_2m_min_icon_seamless: [24.2],
+          temperature_2m_max_gem_seamless: [36.8],
+          temperature_2m_min_gem_seamless: [24.4],
+          temperature_2m_max_ncep_hrrr_conus: [41.5],
+          temperature_2m_min_ncep_hrrr_conus: [26.0],
         },
         hourly: {
           time: ['2026-12-02T12:00', '2026-12-02T13:00'],
-          temperature_2m_ecmwf_ifs025: [5.0, 6.0],
-          temperature_2m_gfs_seamless: [6.0, 7.0],
-          temperature_2m_icon_seamless: [5.2, 6.2],
-          temperature_2m_gem_seamless: [5.4, 6.4],
-          temperature_2m_meteofrance_seamless: [5.8, 6.8],
+          temperature_2m_ecmwf_ifs025: [35.0, 36.0],
+          temperature_2m_gfs_seamless: [36.0, 37.0],
+          temperature_2m_icon_seamless: [35.2, 36.2],
+          temperature_2m_gem_seamless: [35.4, 36.4],
+          temperature_2m_ncep_hrrr_conus: [42.0, 43.0], // shadow model must NOT skew hourly consensus
         },
       },
       models,
       ['2026-12-02'],
-      'istanbul',
+      'chicago',
     );
 
     assert.equal(Object.keys(parsed.daily['2026-12-02'].max).length, 5);
-    assert.equal(parsed.daily['2026-12-02'].max.gfs, 8.3);
-    assert.equal(parsed.daily['2026-12-02'].max.meteofrance, 8.2);
-    assert.equal(parsed.hourlyByDate['2026-12-02']['2026-12-02T12'], 5.4);
-    assert.equal(lookupInterpolatedHourlyTemp(parsed.hourlyByDate['2026-12-02'], '2026-12-02', 12.5), 5.9);
+    assert.equal(parsed.daily['2026-12-02'].max.hrrr, 41.5);
+    assert.equal(parsed.daily['2026-12-02'].max.ecmwf, 36.9);
+    // Median of [35.0, 35.2, 35.4, 36.0] = 35.3 (shadow HRRR 42.0 excluded)
+    assert.equal(parsed.hourlyByDate['2026-12-02']['2026-12-02T12'], 35.3);
+    assert.equal(lookupInterpolatedHourlyTemp(parsed.hourlyByDate['2026-12-02'], '2026-12-02', 12.5), 35.8);
   });
 
   it('tracks 3h and 10m deltas reliably across 10m refreshes and back-to-back 3h scans', async () => {
@@ -1527,6 +1528,244 @@ describe('Forensic Fixes: Local-Date METAR, HKO Protection, Batched Open-Meteo, 
     assert.equal(validateLockIdentifiers('dallas', '2026-12-11', 'bad id!').valid, false);
   });
 });
+
+describe('Per-City Climate DNA, Seasonal Regime Reset & Signal Tiering', () => {
+  it('defines dedicated Climate DNA profiles for all 28 cities with zero JMA and <= 5 batched models', async () => {
+    const { CITY_CLIMATE_DNA, getCityClimateDna } = await import('./cityClimateDna');
+    const { LOCATIONS } = await import('./locations');
+    const allSlugs = Object.keys(LOCATIONS);
+    assert.equal(allSlugs.length, 28);
+
+    for (const slug of allSlugs) {
+      const dna = CITY_CLIMATE_DNA[slug];
+      assert.ok(dna != null, `Missing CITY_CLIMATE_DNA for ${slug}`);
+      assert.ok(dna.nwpModels.length >= 2 && dna.nwpModels.length <= 5, `${slug} must batch 2-5 models`);
+      assert.ok(!dna.nwpModels.some((m) => m.key === 'jma'), `${slug} must never include toxic JMA`);
+      assert.ok(dna.peakHourLocal >= 12.5 && dna.peakHourLocal <= 16.5, `${slug} peakHourLocal out of range`);
+      assert.ok(Object.keys(dna.maxPrior).length >= 1, `${slug} needs maxPrior`);
+      assert.ok(Object.keys(dna.minPrior).length >= 1, `${slug} needs minPrior`);
+    }
+
+    assert.equal(getCityClimateDna('los-angeles').peakHourLocal, 13.5);
+    assert.equal(getCityClimateDna('madrid').peakHourLocal, 15.5);
+    assert.ok(getCityClimateDna('milan').shadowModels.includes('aifs'));
+    assert.ok(getCityClimateDna('denver').shadowModels.includes('aifs'));
+    assert.ok(getCityClimateDna('nyc').shadowModels.includes('hrrr'));
+  });
+
+  it('detects and excludes Open-Meteo Archive-tainted records while sparing official HKO & US .5 midpoints', async () => {
+    const { isArchiveTaintedRecord } = await import('./cityClimateDna');
+
+    // Explicit archive fallback source -> tainted
+    assert.equal(
+      isArchiveTaintedRecord({
+        city: 'madrid',
+        date: '2026-12-12',
+        isMin: false,
+        actual_temp: 12.0,
+        resolution_actual_source: 'open_meteo_archive_fallback',
+      }),
+      true,
+    );
+
+    // Physically impossible MAX (METAR already higher by > 0.5°C) -> tainted
+    assert.equal(
+      isArchiveTaintedRecord({
+        city: 'jeddah',
+        date: '2026-12-09',
+        isMin: false,
+        actual_temp: 28.0,
+        observed_intraday_temp: 29.2,
+      }),
+      true,
+    );
+
+    // Nov 28 - Dec 10 arbitrary tenth decimal (ERA5 grid) -> tainted
+    assert.equal(
+      isArchiveTaintedRecord({
+        city: 'seoul',
+        date: '2026-12-03',
+        isMin: false,
+        actual_temp: 10.3,
+      }),
+      true,
+    );
+
+    // Official Hong Kong HKO tenths -> CLEAN
+    assert.equal(
+      isArchiveTaintedRecord({
+        city: 'hong-kong',
+        date: '2026-12-03',
+        isMin: false,
+        actual_temp: 21.4,
+      }),
+      false,
+    );
+
+    // Official Polymarket US 2°F bucket midpoint (.5) -> CLEAN
+    assert.equal(
+      isArchiveTaintedRecord({
+        city: 'chicago',
+        date: '2026-12-03',
+        isMin: false,
+        actual_temp: 32.5,
+      }),
+      false,
+    );
+  });
+
+  it('triggers seasonal regime reset on sign-flip, corrects Jeddah cold bias, and promotes shadow models only after >=7 winning clean days', async () => {
+    const { computeCityDnaAdaptiveModel } = await import('./cityClimateDna');
+
+    // 1. Seasonal sign-flip reset: 6 older autumn days had -1.5°C bias, last 5 winter days flipped to +1.8°C bias
+    const historySignFlip = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        date: `2026-11-${String(10 + i).padStart(2, '0')}`,
+        actual: 28.5,
+        modelsRaw: { ecmwf: 30.0, icon: 30.0, gfs: 30.0 },
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        date: `2026-12-${String(1 + i).padStart(2, '0')}`,
+        actual: 31.8,
+        modelsRaw: { ecmwf: 30.0, icon: 30.0, gfs: 30.0 },
+      })),
+    ];
+
+    const jeddahRes = computeCityDnaAdaptiveModel({
+      citySlug: 'jeddah',
+      unit: 'C',
+      isMin: false,
+      modelMeansRaw: { ecmwf: 29.0, icon: 29.0, gfs: 29.0, aifs: 30.5 },
+      cleanHistory: historySignFlip,
+    });
+    assert.equal(jeddahRes.regimeResetDetected, true, 'Must detect seasonal sign-flip');
+    assert.ok(
+      (jeddahRes.forecastMean ?? 0) > 29.5,
+      `Must adapt upward for winter warm-actual shift, got ${jeddahRes.forecastMean}`,
+    );
+    assert.equal(jeddahRes.promotedShadowModels.length, 0, 'AIFS must NOT promote without >=7 clean samples');
+
+    // 2. Los Angeles ignores inland-warm GFS/ICON and follows marine-layer ECMWF prior
+    const laRes = computeCityDnaAdaptiveModel({
+      citySlug: 'los-angeles',
+      unit: 'F',
+      isMin: false,
+      modelMeansRaw: { ecmwf: 68.0, icon: 74.0, gfs: 75.0, aifs: 68.5, hrrr: 73.0 },
+      cleanHistory: [],
+    });
+    assert.ok(Math.abs((laRes.forecastMean ?? 0) - 68.0) < 0.05, 'LA prior must stay locked on ECMWF marine layer');
+
+    // 3. Shadow model promotion (HRRR on Dallas after 8 clean days where HRRR beats ECMWF/ICON)
+    const dallasHist = Array.from({ length: 8 }, (_, i) => ({
+      date: `2026-12-${String(1 + i).padStart(2, '0')}`,
+      actual: 60.0,
+      modelsRaw: { ecmwf: 58.2, icon: 58.4, gfs: 57.5, hrrr: 59.8 },
+    }));
+    const dallasRes = computeCityDnaAdaptiveModel({
+      citySlug: 'dallas',
+      unit: 'F',
+      isMin: false,
+      modelMeansRaw: { ecmwf: 58.0, icon: 58.0, gfs: 57.5, hrrr: 60.0 },
+      cleanHistory: dallasHist,
+    });
+    assert.ok(dallasRes.promotedShadowModels.includes('hrrr'), 'HRRR should promote after 8 superior clean days');
+    assert.ok((dallasRes.weights.hrrr ?? 0) > 0, 'Promoted HRRR must receive positive weight');
+  });
+
+  it('uses city-specific peakHourLocal for intraday METAR sigma tightening and evaluates Golden / 2-Bucket / Divergence signal tiers', async () => {
+    const { evaluateSignalTiering } = await import('./cityClimateDna');
+
+    // Coastal LA (peakHourLocal = 13.5) tightens earlier than plateau Madrid (peakHourLocal = 15.5) at 15:00 local
+    const laTight = computeIntradayMetarNowcast({
+      forecastMean: 20.0,
+      baseSigma: 1.4,
+      observedIntradayExtreme: 19.8,
+      observedLatestTemp: 19.5,
+      localHourDecimal: 15.0,
+      marketType: 'max',
+      unit: 'C',
+      isLocalToday: true,
+      peakHourLocal: 13.5,
+    });
+    const madridNotYetTight = computeIntradayMetarNowcast({
+      forecastMean: 20.0,
+      baseSigma: 1.4,
+      observedIntradayExtreme: 19.8,
+      observedLatestTemp: 19.5,
+      localHourDecimal: 15.0,
+      marketType: 'max',
+      unit: 'C',
+      isLocalToday: true,
+      peakHourLocal: 15.5,
+    });
+    assert.ok(
+      laTight.adjustedSigma < madridNotYetTight.adjustedSigma,
+      `Coastal 13:30 peak (${laTight.adjustedSigma}) should tighten earlier at 15:00 than plateau 15:30 peak (${madridNotYetTight.adjustedSigma})`,
+    );
+
+    // Golden signal on D0 with tight spread & center-of-bucket forecast
+    const golden = evaluateSignalTiering({
+      citySlug: 'london',
+      unit: 'C',
+      isMin: false,
+      horizonDays: 0,
+      forecastMean: 12.05,
+      modelSpread: 0.25,
+      observedIntradayTemp: 11.8,
+      isProxyObs: false,
+      buckets: [
+        { market_id: 'b11', range: [11, 11], yes_price: 0.18, smart_model_prob: 0.2, best_ask: 0.19 },
+        { market_id: 'b12', range: [12, 12], yes_price: 0.56, smart_model_prob: 0.62, best_ask: 0.57 },
+        { market_id: 'b13', range: [13, 13], yes_price: 0.22, smart_model_prob: 0.18, best_ask: 0.23 },
+      ],
+      labelForBucket: (b) => `${b.range![0]}°C`,
+    });
+    assert.equal(golden.tier, 'GOLDEN');
+    assert.ok(golden.badgeLabel?.includes('طلایی'));
+
+    // Two-bucket suggestion when forecast sits on .5° knife-edge
+    const twoBucket = evaluateSignalTiering({
+      citySlug: 'milan',
+      unit: 'C',
+      isMin: false,
+      horizonDays: 0,
+      forecastMean: 11.48,
+      modelSpread: 0.9,
+      observedIntradayTemp: null,
+      isProxyObs: false,
+      buckets: [
+        { market_id: 'm11', range: [11, 11], yes_price: 0.36, smart_model_prob: 0.44, best_ask: 0.37 },
+        { market_id: 'm12', range: [12, 12], yes_price: 0.38, smart_model_prob: 0.42, best_ask: 0.39 },
+        { market_id: 'm13', range: [13, 13], yes_price: 0.14, smart_model_prob: 0.1, best_ask: 0.15 },
+      ],
+      labelForBucket: (b) => `${b.range![0]}°C`,
+    });
+    assert.equal(twoBucket.tier, 'TWO_BUCKET');
+    assert.ok(twoBucket.twoBucketSuggestion != null);
+    assert.equal(twoBucket.twoBucketSuggestion?.combinedAskCents, 76);
+
+    // Market divergence warning when Polymarket implies >= 1.5°C gap vs model
+    const divergent = evaluateSignalTiering({
+      citySlug: 'seoul',
+      unit: 'C',
+      isMin: false,
+      horizonDays: 0,
+      forecastMean: 8.0,
+      modelSpread: 0.3,
+      observedIntradayTemp: 10.2,
+      isProxyObs: false,
+      buckets: [
+        { market_id: 's8', range: [8, 8], yes_price: 0.05, smart_model_prob: 0.55, best_ask: 0.06 },
+        { market_id: 's10', range: [10, 10], yes_price: 0.75, smart_model_prob: 0.15, best_ask: 0.76 },
+        { market_id: 's11', range: [11, 11], yes_price: 0.2, smart_model_prob: 0.05, best_ask: 0.21 },
+      ],
+      labelForBucket: (b) => `${b.range![0]}°C`,
+    });
+    assert.ok(divergent.marketDivergenceWarning != null, 'Must flag severe market vs model divergence');
+    assert.notEqual(divergent.tier, 'GOLDEN', 'Must suppress Golden badge when severe market divergence exists');
+  });
+});
+
 
 
 

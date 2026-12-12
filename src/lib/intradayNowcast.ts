@@ -1,53 +1,16 @@
-import { GEM_PRUNED_CITIES, GEO_UPGRADED_CITIES, US_CITIES } from './locations';
+import { GEM_PRUNED_CITIES, GEO_UPGRADED_CITIES } from './locations';
+import { getCityClimateDna, type NwpModelSpec } from './cityClimateDna';
 
-export interface NwpModelSpec {
-  key: string;
-  apiModel: string;
-}
-
-const EUROPE_MED_CITIES = new Set<string>([
-  'ankara',
-  'istanbul',
-  'tel-aviv',
-  'paris',
-  'madrid',
-  'milan',
-  'munich',
-]);
-
-const EAST_SE_ASIA_CITIES = new Set<string>([
-  'tokyo',
-  'seoul',
-  'shanghai',
-  'hong-kong',
-  'singapore',
-  'kuala-lumpur',
-]);
+export type { NwpModelSpec };
 
 /**
- * Selects optimal multi-model NWP suite for a given city on Open-Meteo.
- * Combines global backbone models (ECMWF, GFS, ICON, GEM) with regional
- * high-resolution models (NCEP HRRR 3km CONUS for US cities on D0/D1,
- * Meteo-France AROME/ARPEGE for Europe/Med/Tel-Aviv, JMA GSM/MSM for East & SE Asia).
+ * Selects each city's dedicated Per-City Climate DNA NWP suite for Open-Meteo.
+ * All models for a city are fetched inside ONE batched Open-Meteo HTTP call
+ * (zero added scan latency; drops toxic JMA/MeteoFrance models and tracks shadow
+ * HRRR / ECMWF AIFS models safely at 0% weight until walk-forward validated).
  */
 export function selectRegionalNwpModels(citySlug: string): NwpModelSpec[] {
-  const models: NwpModelSpec[] = [
-    { key: 'ecmwf', apiModel: 'ecmwf_ifs025' },
-    { key: 'gfs', apiModel: 'gfs_seamless' },
-    { key: 'icon', apiModel: 'icon_seamless' },
-    { key: 'gem', apiModel: 'gem_seamless' },
-  ];
-
-  if (US_CITIES.has(citySlug)) {
-    models.push({ key: 'hrrr', apiModel: 'ncep_hrrr_conus' });
-  }
-  if (EUROPE_MED_CITIES.has(citySlug)) {
-    models.push({ key: 'meteofrance', apiModel: 'meteofrance_seamless' });
-  }
-  if (EAST_SE_ASIA_CITIES.has(citySlug)) {
-    models.push({ key: 'jma', apiModel: 'jma_seamless' });
-  }
-  return models;
+  return [...getCityClimateDna(citySlug).nwpModels];
 }
 
 /**
@@ -161,6 +124,8 @@ export interface IntradayNowcastInput {
   metarObsAgeMinutes?: number | null;
   /** True when the live station is NOT the official Polymarket resolution station (e.g. VHHH proxy for HKO) */
   isProxyStation?: boolean;
+  /** City-specific typical local afternoon peak hour (default 14.5; coastal ~13.5, dry plateau ~15.5) */
+  peakHourLocal?: number;
 }
 
 export interface IntradayNowcastResult {
@@ -194,6 +159,7 @@ export function computeIntradayMetarNowcast(input: IntradayNowcastInput): Intrad
     appliedCalibrationBias,
     metarObsAgeMinutes,
     isProxyStation,
+    peakHourLocal,
   } = input;
 
   if (!isLocalToday) {
@@ -211,6 +177,9 @@ export function computeIntradayMetarNowcast(input: IntradayNowcastInput): Intrad
   const sigmaFloor = unit === 'F' ? 0.9 : 0.55;
   const postPeakCloseGap = unit === 'F' ? 2.2 : 1.2;
   const obsIsFresh = metarObsAgeMinutes == null || (Number.isFinite(metarObsAgeMinutes) && metarObsAgeMinutes <= 90);
+  // Shift diurnal MAX ramp & post-peak anchoring smoothly to each city's physical peak hour
+  const rawPeak = peakHourLocal != null && Number.isFinite(peakHourLocal) ? peakHourLocal : 14.5;
+  const peakShift = Math.max(-1.2, Math.min(1.2, rawPeak - 14.5));
 
   let mean = forecastMean;
   let sigmaFactor = 1.0;
@@ -233,15 +202,20 @@ export function computeIntradayMetarNowcast(input: IntradayNowcastInput): Intrad
     let weight = 0;
 
     if (marketType === 'max') {
-      if (localHourDecimal >= 9.0 && localHourDecimal < 12.0) {
+      const rampStart = 9.0 + peakShift * 0.5;
+      const peakStart = 12.0 + peakShift * 0.7;
+      const peakEnd = 15.5 + peakShift;
+      const fadeEnd = 17.5 + peakShift;
+      if (localHourDecimal >= rampStart && localHourDecimal < peakStart) {
         // Morning heating ramp: 0.12 -> 0.30
-        weight = 0.12 + ((localHourDecimal - 9.0) / 3.0) * 0.18;
-      } else if (localHourDecimal >= 12.0 && localHourDecimal <= 15.5) {
+        const span = Math.max(1.5, peakStart - rampStart);
+        weight = 0.12 + ((localHourDecimal - rampStart) / span) * 0.18;
+      } else if (localHourDecimal >= peakStart && localHourDecimal <= peakEnd) {
         // Peak solar heating window: 0.30 -> 0.42
-        weight = 0.3 + Math.min(1, (localHourDecimal - 12.0) / 2.0) * 0.12;
-      } else if (localHourDecimal > 15.5 && localHourDecimal <= 17.5) {
+        weight = 0.3 + Math.min(1, (localHourDecimal - peakStart) / 2.0) * 0.12;
+      } else if (localHourDecimal > peakEnd && localHourDecimal <= fadeEnd) {
         // Late afternoon fade: 0.42 -> 0.15
-        weight = 0.42 - ((localHourDecimal - 15.5) / 2.0) * 0.27;
+        weight = 0.42 - ((localHourDecimal - peakEnd) / 2.0) * 0.27;
       }
     } else {
       // Min temperature occurs around pre-dawn / early morning (01:00 - 08:30 local)
@@ -271,15 +245,17 @@ export function computeIntradayMetarNowcast(input: IntradayNowcastInput): Intrad
         reasons.push(`کف فیزیکی METAR (${observedIntradayExtreme.toFixed(1)}°${unit})`);
       }
 
-      // Afternoon sigma tightening as peak heating passes
-      if (localHourDecimal >= 13.5 && localHourDecimal < 16.0) {
-        const progress = (localHourDecimal - 13.5) / 2.5;
+      // Afternoon sigma tightening anchored to the city's physical peak hour
+      const tightenStart = 13.5 + peakShift;
+      const postPeakStart = 16.0 + peakShift;
+      if (localHourDecimal >= tightenStart && localHourDecimal < postPeakStart) {
+        const progress = (localHourDecimal - tightenStart) / 2.5;
         sigmaFactor = 1.0 - progress * 0.15; // 1.00 -> 0.85
-      } else if (localHourDecimal >= 16.0) {
+      } else if (localHourDecimal >= postPeakStart) {
         const gapToForecast = Math.max(0, mean - observedIntradayExtreme);
         if (gapToForecast <= postPeakCloseGap) {
-          const lateProgress = Math.min(1.0, (localHourDecimal - 16.0) / 3.5);
-          const anchorWeight = 0.35 + lateProgress * 0.45; // 0.35 at 16:00 -> 0.80 at 19:30
+          const lateProgress = Math.min(1.0, (localHourDecimal - postPeakStart) / 3.5);
+          const anchorWeight = 0.35 + lateProgress * 0.45; // 0.35 at postPeakStart -> 0.80 3.5h later
           mean = (1 - anchorWeight) * mean + anchorWeight * observedIntradayExtreme;
           sigmaFactor = Math.max(0.62, 0.85 - lateProgress * 0.23);
           reasons.push(`تثبیت پس از اوج گرمایش (σ×${sigmaFactor.toFixed(2)})`);
@@ -527,8 +503,9 @@ export function parseOpenMeteoMultiModelResponse(
       }
     }
 
-    // Skip pruned GEM on hourly consensus for GEM_PRUNED_CITIES
-    if (key === 'gem' && GEM_PRUNED_CITIES.has(citySlug)) continue;
+    // Skip shadow-only models (e.g. aifs/hrrr) when building active diurnal hourly baseline
+    const cityDna = getCityClimateDna(citySlug);
+    if (cityDna.shadowModels.includes(key)) continue;
 
     const hTemps =
       (Array.isArray(hObj[`temperature_2m_${apiModel}`])
