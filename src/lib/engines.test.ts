@@ -1764,6 +1764,65 @@ describe('Per-City Climate DNA, Seasonal Regime Reset & Signal Tiering', () => {
     assert.ok(divergent.marketDivergenceWarning != null, 'Must flag severe market vs model divergence');
     assert.notEqual(divergent.tier, 'GOLDEN', 'Must suppress Golden badge when severe market divergence exists');
   });
+
+  it('always identifies near-certain 2-bucket pairs and renders Strategy Lab per-city playbooks from real data', async () => {
+    const { evaluateSignalTiering } = await import('./cityClimateDna');
+    const { buildStrategyLabSummary } = await import('./strategyPlaybookEngine');
+    const { dataStore } = await import('./dataStore');
+    const { renderSimpleDashboard, renderStrategyLabPage } = await import('./dashboardRenderer');
+
+    // Even in a STANDARD/GOLDEN D0 market, combined >= 80% adjacent top-2 must populate highCertaintyTwoBucket
+    const nearCertain = evaluateSignalTiering({
+      citySlug: 'seoul',
+      unit: 'C',
+      isMin: false,
+      horizonDays: 1,
+      forecastMean: 8.3,
+      modelSpread: 0.4,
+      observedIntradayTemp: null,
+      isProxyObs: false,
+      historicalWithin1Pct: 100,
+      buckets: [
+        { market_id: 'k7', range: [7, 7], yes_price: 0.05, smart_model_prob: 0.08, best_ask: 0.06 },
+        { market_id: 'k8', range: [8, 8], yes_price: 0.48, smart_model_prob: 0.54, best_ask: 0.49 },
+        { market_id: 'k9', range: [9, 9], yes_price: 0.34, smart_model_prob: 0.36, best_ask: 0.35 },
+        { market_id: 'k10', range: [10, 10], yes_price: 0.04, smart_model_prob: 0.02, best_ask: 0.05 },
+      ],
+      labelForBucket: (b) => `${b.range![0]}°C`,
+    });
+    assert.ok(nearCertain.highCertaintyTwoBucket != null, 'Must detect 90% adjacent 2-bucket pair');
+    assert.equal(nearCertain.highCertaintyTwoBucket?.primaryMarketId, 'k8');
+    assert.equal(nearCertain.highCertaintyTwoBucket?.secondaryMarketId, 'k9');
+    assert.equal(nearCertain.highCertaintyTwoBucket?.combinedModelProbPct, 90);
+
+    // Real-data Strategy Lab summary & rendered pages
+    dataStore.reload();
+    const summary = buildStrategyLabSummary({
+      profiles: dataStore.getProfiles(),
+      historyRows: dataStore.getHistoryRows(),
+      openMaxMarkets: dataStore.getOpenMaxMarkets(),
+      openMinMarkets: dataStore.getOpenMinMarkets(),
+    });
+    assert.equal(summary.totalCities, 28, 'Must produce dossiers for all 28 cities');
+    for (const d of summary.dossiers) {
+      assert.ok(d.playbook.entryRuleFa.length > 20, `${d.slug} needs concrete entry playbook`);
+      assert.ok(d.playbook.stationTrapFa.length > 20, `${d.slug} needs station-specific trap note`);
+      assert.ok(d.activeWeights.every((w) => w.pct > 0), `${d.slug} must hide 0% banned models`);
+    }
+
+    const simpleHtml = renderSimpleDashboard(dataStore);
+    assert.ok(simpleHtml.includes('two-bucket-pair-row'), 'Dashboard must highlight near-certain 2-bucket rows');
+    assert.ok(simpleHtml.includes('two-bucket-tag'), 'Dashboard must show 2-bucket pair tags');
+    const maxSectionHtml = simpleHtml.slice(simpleHtml.indexOf('id="max-section"'), simpleHtml.indexOf('id="daily-section"'));
+    assert.ok(maxSectionHtml.includes('<details class="date-block">'), 'Market date cards must render collapsed by default');
+    assert.ok(!maxSectionHtml.includes('<details class="date-block" open>'), 'Market date cards must NOT auto-expand when opening a city');
+
+    const labHtml = renderStrategyLabPage(dataStore);
+    assert.ok(labHtml.includes('آزمایشگاه استراتژی و کتابچهٔ معامله‌گری شهرها'));
+    assert.ok(labHtml.includes('toggleDossier('), 'Strategy Lab must include expandable city playbooks');
+    assert.ok(labHtml.includes('setStrategyFilter('), 'Strategy Lab must include interactive strategy filters');
+    assert.ok(!labHtml.includes('JMA: 0%'), 'Strategy Lab must NOT show banned 0% JMA clutter');
+  });
 });
 
 

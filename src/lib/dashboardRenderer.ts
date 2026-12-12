@@ -13,6 +13,7 @@ import {
 import type { LockRecord, WeatherDataStore } from './dataStore';
 import type { SignalHealthAssessment } from './signalQualityEngine';
 import { getCityClimateDna } from './cityClimateDna';
+import { buildStrategyLabSummary } from './strategyPlaybookEngine';
 import {
   LOCATIONS,
   US_CITIES,
@@ -152,6 +153,7 @@ function bucketTableHtml(
   openLocksMap: Map<string, LockRecord>,
   mainId: string | null,
   marketType: 'max' | 'min',
+  signalTiering?: MarketRecord['signal_tiering'],
 ): string {
   if (!fullDistribution || fullDistribution.length === 0) {
     return '<div class="empty">داده‌ای موجود نیست.</div>';
@@ -270,9 +272,17 @@ function bucketTableHtml(
     const noToken = String(b.no_token_id ?? '');
     const isMain = !isElim && mainId != null && marketId === mainId;
     const isSmartMain = Boolean(b.is_smart_main);
+    const twoBucketPair = signalTiering?.highCertaintyTwoBucket || signalTiering?.twoBucketSuggestion || null;
+    const isPairPrimary = Boolean(!isElim && twoBucketPair && marketId === twoBucketPair.primaryMarketId);
+    const isPairSecondary = Boolean(!isElim && twoBucketPair && marketId === twoBucketPair.secondaryMarketId);
+    const isTwoBucketMember = isPairPrimary || isPairSecondary;
+    const twoBucketTagHtml = isTwoBucketMember && twoBucketPair
+      ? ` <span class="two-bucket-tag" title="${escapeHtml(twoBucketPair.reason)}">🛡️ زوج ۲-باکتی (${isPairPrimary ? '۱/۲' : '۲/۲'} · ${twoBucketPair.combinedModelProbPct}٪)</span>`
+      : '';
     const labelHtml =
       `<span class="ltr-inline" style="font-weight:600">${escapeHtml(label)}</span> ` +
-      (!isElim ? signalBadgeHtml(isMain, isSmartMain, evVal) : '');
+      (!isElim ? signalBadgeHtml(isMain, isSmartMain, evVal) : '') +
+      twoBucketTagHtml;
 
     const lockKey = `${citySlug}|${date}|${marketId}`;
     const isLocked = lockedKeys.has(lockKey);
@@ -370,6 +380,7 @@ function bucketTableHtml(
     const rowClasses: string[] = [];
     if (!isPlausible) rowClasses.push('low-plausibility-row');
     if (isSmartMain) rowClasses.push('smart-main-row');
+    if (isTwoBucketMember) rowClasses.push('two-bucket-pair-row');
     if (healthScore < 55) rowClasses.push('fragile-bucket-row');
     const clsAttr = rowClasses.length > 0 ? ` class="${rowClasses.join(' ')}"` : '';
     const styleAttr = !isPlausible ? ' style="display:none"' : '';
@@ -457,6 +468,12 @@ function submodelBarHtml(m: MarketRecord): string {
       : tiering.goldenReasons.join(' • ');
     chips.push(
       `<span class="sm-chip" style="background:${badgeBg};color:${badgeColor};border-color:${badgeBorder};font-weight:700;direction:rtl" title="${escapeHtml(badgeTitle)}">${escapeHtml(tiering.badgeLabel)}</span>`,
+    );
+  }
+  if (tiering?.highCertaintyTwoBucket && tiering.tier !== 'TWO_BUCKET') {
+    const hc = tiering.highCertaintyTwoBucket;
+    chips.push(
+      `<span class="sm-chip" style="background:#f0fdfa;color:#0f766e;border-color:#0d948866;font-weight:700;direction:rtl" title="${escapeHtml(hc.reason)}">🛡️ زوج ۲-باکتی مطمئن: ${escapeHtml(hc.primaryLabel)} + ${escapeHtml(hc.secondaryLabel)} (شانس ${hc.combinedModelProbPct}٪ · جمع ${hc.combinedAskCents}¢)</span>`,
     );
   }
   if (tiering?.marketDivergenceWarning) {
@@ -631,9 +648,10 @@ function dateBlockHtml(
     openLocksMap,
     mainId,
     marketType,
+    m.signal_tiering,
   );
 
-  return `<details class="date-block" open><summary>${summary}</summary>${smBar}${rsBar}<div class="table-scroll">${table}</div></details>`;
+  return `<details class="date-block"><summary>${summary}</summary>${smBar}${rsBar}<div class="table-scroll">${table}</div></details>`;
 }
 
 function buildGroupSection(
@@ -1344,7 +1362,9 @@ a:hover{text-decoration:underline}
 details.city-block{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:10px;box-shadow:0 1px 2px rgba(15,23,42,0.03);transition:border-color .15s}
 details.city-block:hover{border-color:var(--border-strong)}
 details.city-block[open]{border-color:#cbd5e1;box-shadow:0 3px 10px rgba(15,23,42,0.05)}
-details.date-block{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:8px 0}
+details.date-block{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:8px 0;transition:border-color .15s,background .15s}
+details.date-block:hover{border-color:var(--border-strong);background:#fff}
+details.date-block[open]{background:#fff;border-color:#cbd5e1}
 summary{cursor:pointer;font-size:14px;color:var(--text);list-style:none;padding:5px 4px;font-weight:600;display:flex;align-items:center;gap:8px}
 summary::-webkit-details-marker{display:none}
 summary::before{content:"";display:inline-block;width:0;height:0;flex-shrink:0;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent;border-right:6px solid var(--text-dim);transition:transform .15s ease}
@@ -1402,6 +1422,9 @@ th{color:var(--text-dim);font-weight:600;font-size:11.5px;background:var(--surfa
 tr:last-child td{border-bottom:none}
 tr:hover td{background:rgba(246,248,251,0.65)}
 .smart-main-row td{background:rgba(232,248,238,0.45)}
+.two-bucket-pair-row td{background:linear-gradient(90deg,rgba(240,253,250,0.92),rgba(204,251,241,0.42),rgba(240,253,250,0.92));box-shadow:inset 0 1px 0 rgba(13,148,136,0.28),inset 0 -1px 0 rgba(13,148,136,0.28)}
+.two-bucket-pair-row.smart-main-row td{background:linear-gradient(90deg,rgba(236,253,245,0.95),rgba(204,251,241,0.52),rgba(236,253,245,0.95));box-shadow:inset 0 1px 0 rgba(13,148,136,0.38),inset 0 -1px 0 rgba(13,148,136,0.38)}
+.two-bucket-tag{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:6px;font-size:10.5px;font-weight:700;background:#f0fdfa;color:#0f766e;border:1px solid rgba(13,148,136,0.42);margin-right:4px;white-space:nowrap}
 .lock-btn,.quick-lock-btn,.unlock-btn,.edit-btn{border:none;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s}
 .lock-btn{background:var(--accent);color:#fff;box-shadow:0 1px 2px rgba(37,99,235,0.2)}
 .lock-btn:hover{background:#1d4ed8}
@@ -3094,9 +3117,6 @@ window.addEventListener('DOMContentLoaded', function() {
 }
 
 export function renderStrategyLabPage(store: WeatherDataStore): string {
-  const profiles = [...store.getProfiles().values()]
-    .filter((p) => p.market_type === 'max')
-    .sort((a, b) => b.recent_hit_pct - a.recent_hit_pct || a.recent_mae - b.recent_mae);
   const historyRows = store.getHistoryRows();
   const closedCount = historyRows.length;
   const wins = historyRows.filter((r) => (r.outcome_pct ?? 0) > 0).length;
@@ -3106,28 +3126,118 @@ export function renderStrategyLabPage(store: WeatherDataStore): string {
       ? (historyRows.reduce((s, r) => s + (r.outcome_pct ?? 0), 0) / closedCount).toFixed(1)
       : '0.0';
 
-  const cityRows = profiles
-    .map((p, idx) => {
-      const weightsStr = Object.entries(p.submodel_weights)
-        .map(([k, v]) => `${k.toUpperCase()}: ${Math.round(v * 100)}%`)
-        .join(' | ');
-      return (
-        `<tr><td>${idx + 1}</td><td><b>${escapeHtml(p.city_name)}</b>${p.is_us ? ' 🇺🇸' : ''}</td>` +
-        `<td><span class="form-badge form-${p.form_status}">${escapeHtml(p.form_label)}</span></td>` +
-        `<td class="ltr-inline"><b>${p.recent_hit_pct}%</b></td>` +
-        `<td class="ltr-inline">${p.recent_within1_pct}%</td>` +
-        `<td class="ltr-inline">${p.recent_mae}°${p.unit}</td>` +
-        `<td class="ltr-inline">${p.recent_bias >= 0 ? '+' : ''}${p.recent_bias}°${p.unit}</td>` +
-        `<td class="ltr-inline" style="font-size:11.5px">${escapeHtml(weightsStr || '-')}</td>` +
-        `<td>${gateBadgeHtml(p.gate_decision, p.gate_reason)}</td></tr>`
-      );
-    })
-    .join('');
+  const summary = buildStrategyLabSummary({
+    profiles: store.getProfiles(),
+    historyRows,
+    openMaxMarkets: store.getOpenMaxMarkets(),
+    openMinMarkets: store.getOpenMinMarkets(),
+  });
 
   const guardCfg = store.getSignalGuardConfig();
   const bt = store.getHistoricalGateBacktest();
   const fmtUnit = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
   const fmtPct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+
+  const modeToneClass = (mode: string) => {
+    if (mode === 'SINGLE_SNIPER') return 'tone-sniper';
+    if (mode === 'TWO_BUCKET_SHIELD') return 'tone-shield';
+    return 'tone-metar';
+  };
+
+  const cityRowsHtml = summary.dossiers
+    .map((d, idx) => {
+      const weightsInline = d.activeWeights.map((w) => `${w.model} ${w.pct}%`).join(' · ');
+      const shadowInlineHtml =
+        d.shadowModels.length > 0
+          ? d.shadowModels
+              .map((s) => `<span class="mono-num">${escapeHtml(s.model)} (${s.cleanDays}/${s.targetDays})</span> روز`)
+              .join(' · ')
+          : 'ندارد';
+
+      const tradeCellHtml =
+        d.trades.tradeCount > 0 && d.trades.winRatePct != null && d.trades.avgPnlPct != null
+          ? `<div class="mono-num ${d.trades.avgPnlPct >= 0 ? 'win' : 'loss'}">${d.trades.winRatePct}% (${d.trades.avgPnlPct >= 0 ? '+' : ''}${d.trades.avgPnlPct}%)</div>` +
+            `<div class="cell-sub">${d.trades.tradeCount} معامله (${d.trades.wins} برد)</div>`
+          : '<span class="muted">بدون معامله</span>';
+
+      const within1Highlight = d.within1HitPct >= 85 ? 'win' : d.within1HitPct >= 75 ? 'tone-shield' : '';
+      const exactHighlight = d.exactHitPct >= 50 ? 'win' : d.exactHitPct < 30 ? 'loss' : '';
+      const hasLiveFlag = d.liveOpportunity.hasGolden || d.liveOpportunity.hasHighCertaintyTwoBucket;
+      const liveHintCell = d.liveOpportunity.hasGolden
+        ? '<span class="live-inline tone-gold">سیگنال طلایی فعال</span>'
+        : d.liveOpportunity.hasHighCertaintyTwoBucket
+          ? `<span class="live-inline tone-shield">۲-باکتی ${d.liveOpportunity.twoBucketProbPct}%</span>`
+          : d.liveOpportunity.hasDivergence
+            ? '<span class="live-inline tone-warn">واگرایی بازار</span>'
+            : '';
+
+      const minStatsHtml =
+        d.minExactHitPct != null && d.minWithin1HitPct != null
+          ? `بازار کمینه (MIN): باکت دقیق <b class="mono-num">${d.minExactHitPct}%</b> · پوشش ±۱ <b class="mono-num">${d.minWithin1HitPct}%</b>`
+          : 'این شهر بازار کمینه (MIN) فعال ندارد';
+
+      const detailId = `dossier-${escapeHtml(d.slug)}`;
+
+      return (
+        `<tr class="city-row" data-city="${escapeHtml(d.slug)}" data-search="${escapeHtml((d.cityName + ' ' + d.slug + ' ' + d.station + ' ' + d.climateLabelFa).toLowerCase())}" ` +
+        `data-mode="${escapeHtml(d.strategyMode)}" data-elite2="${d.within1HitPct >= 85 ? '1' : '0'}" data-live="${hasLiveFlag ? '1' : '0'}" ` +
+        `data-exact="${d.exactHitPct}" data-within1="${d.within1HitPct}" data-mae="${d.recentMae}" data-pnl="${d.trades.avgPnlPct ?? -999}" ` +
+        `onclick="toggleDossier('${detailId}', this)">` +
+        `<td class="mono-num muted">${idx + 1}</td>` +
+        `<td class="text-right">` +
+        `<div class="city-title-line"><b>${escapeHtml(d.cityName)}</b>${d.isUs ? ' <span class="us-tag">US</span>' : ''} ${liveHintCell}</div>` +
+        `<div class="cell-sub">${escapeHtml(d.station)} · ${escapeHtml(d.resolveSourceLabel)} · ${escapeHtml(d.climateLabelFa)}</div>` +
+        `</td>` +
+        `<td class="text-right">` +
+        `<div class="mode-text ${modeToneClass(d.strategyMode)}">${escapeHtml(d.strategyModeLabelFa)}</div>` +
+        `<div class="cell-sub">${escapeHtml(d.peakWindowFa)}</div>` +
+        `</td>` +
+        `<td class="mono-num ${exactHighlight}"><b>${d.exactHitPct}%</b></td>` +
+        `<td class="mono-num ${within1Highlight}"><b>${d.within1HitPct}%</b></td>` +
+        `<td><div class="mono-num">${d.recentMae}°${d.unit}</div><div class="cell-sub">بایاس <span class="mono-num">${d.recentBias >= 0 ? '+' : ''}${d.recentBias}°</span></div></td>` +
+        `<td class="text-right"><div class="mono-num models-line">${escapeHtml(weightsInline)}</div>` +
+        `<div class="cell-sub">${d.cleanHistoryCount >= 14 ? `پنجره ۱۴ روزه تکمیل (<span class="mono-num">${d.cleanHistoryCount}</span> روز تمیز)` : `کالیبراسیون تمیز: <span class="mono-num">${d.cleanHistoryCount}/14</span> روز`}</div></td>` +
+        `<td>${tradeCellHtml}</td>` +
+        `<td><button type="button" class="expand-btn" aria-expanded="false" aria-controls="${detailId}">راهنمای شهر ▾</button></td>` +
+        `</tr>` +
+        `<tr id="${detailId}" class="dossier-row" data-parent-city="${escapeHtml(d.slug)}" style="display:none">` +
+        `<td colspan="9" class="dossier-cell">` +
+        `<div class="dossier-grid">` +
+        `<section class="dossier-col">` +
+        `<h3 class="dossier-heading">۱. تاکتیک معامله‌گری اختصاصی ${escapeHtml(d.cityName)}</h3>` +
+        `<dl class="playbook-list">` +
+        `<dt>قانون ورود پیشنهادی</dt><dd>${escapeHtml(d.playbook.entryRuleFa)}</dd>` +
+        `<dt>بهترین پنجرهٔ زمانی معامله</dt><dd>${escapeHtml(d.playbook.timingWindowFa)}</dd>` +
+        `<dt>تلهٔ اختصاصی این ایستگاه</dt><dd class="trap-text">${escapeHtml(d.playbook.stationTrapFa)}</dd>` +
+        `<dt>مدیریت حجم و ریسک</dt><dd>${escapeHtml(d.playbook.riskSizingFa)}</dd>` +
+        `</dl>` +
+        `</section>` +
+        `<section class="dossier-col">` +
+        `<h3 class="dossier-heading">۲. پروفایل اقلیمی و وضعیت مدل‌ها</h3>` +
+        `<div class="meta-line"><span>ایستگاه رسمی:</span> <b class="mono-num">${escapeHtml(d.station)}</b> (${escapeHtml(d.resolveSourceLabel)})</div>` +
+        `<div class="meta-line"><span>اقلیم ایستگاه:</span> ${escapeHtml(d.climateLabelFa)}</div>` +
+        `<div class="meta-line"><span>وزن زیرمدل‌های فعال:</span> <span class="mono-num">${escapeHtml(weightsInline)}</span></div>` +
+        `<div class="meta-line"><span>ردیابی مدل سایه (ارتقا پس از ۷ روز برتر):</span> ${shadowInlineHtml}</div>` +
+        `<div class="meta-line"><span>وضعیت گیت:</span> ${escapeHtml(d.gateReason)}</div>` +
+        `<div class="meta-line">${minStatsHtml}</div>` +
+        `</section>` +
+        `<section class="dossier-col">` +
+        `<h3 class="dossier-heading">۳. آمار واقعی معاملات شما و فرصت امروز</h3>` +
+        `<div class="meta-line"><span>کارنامهٔ شما در این شهر:</span> ${d.trades.tradeCount > 0 ? `<b class="mono-num ${Number(d.trades.avgPnlPct) >= 0 ? 'win' : 'loss'}">${d.trades.winRatePct}%</b> برد · میانگین <b class="mono-num ${Number(d.trades.avgPnlPct) >= 0 ? 'win' : 'loss'}">${Number(d.trades.avgPnlPct) >= 0 ? '+' : ''}${d.trades.avgPnlPct}%</b> (${d.trades.tradeCount} معامله)` : 'هنوز معامله‌ای ثبت نشده است'}</div>` +
+        `<div class="meta-line"><span>بهترین بازهٔ قیمتی ورود شما:</span> ${escapeHtml(d.trades.bestEntryZoneFa)}</div>` +
+        `<div class="meta-line"><span>روند فرم اخیر نسبت به گذشته:</span> ${d.oldHitPct != null && d.hitDelta != null ? `<span class="mono-num">${d.exactHitPct}%</span> در برابر <span class="mono-num">${d.oldHitPct}%</span> (<span class="mono-num">${d.hitDelta >= 0 ? '+' : ''}${d.hitDelta}%</span>)` : escapeHtml(d.formLabel)}</div>` +
+        `<div class="live-box">` +
+        `<div class="live-box-title">وضعیت بازار زنده${d.liveOpportunity.date ? ` (${escapeHtml(d.liveOpportunity.date)})` : ''}</div>` +
+        `<div>${escapeHtml(d.liveOpportunity.summaryFa)}</div>` +
+        `<a href="simple.html#max-section" class="inline-action-link">مشاهدهٔ باکت‌ها در داشبورد ساده ←</a>` +
+        `</div>` +
+        `</section>` +
+        `</div>` +
+        `</td>` +
+        `</tr>`
+      );
+    })
+    .join('');
 
   return `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -3137,131 +3247,564 @@ export function renderStrategyLabPage(store: WeatherDataStore): string {
 <title>WeatherBet -- آزمایشگاه کمّی و استراتژی شهرها</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 * { box-sizing: border-box; }
-:root{--bg:#f1f5f9;--surface:#ffffff;--surface-2:#f8fafc;--border:#e2e8f0;--text:#0f172a;--text-dim:#64748b;--accent:#2563eb;--green:#15803d;--green-bg:#ecfdf5;--red:#dc2626;--red-bg:#fef2f2;--amber:#b45309;--amber-bg:#fffbeb;--blue:#2563eb;--blue-bg:#eff6ff;--purple:#7e22ce;--purple-bg:#faf5ff;}
-body{background:var(--bg);color:var(--text);font-family:"Vazirmatn","Inter","Segoe UI",Tahoma,Arial,sans-serif;margin:0;padding:0;font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1;}
-.container{max-width:1320px;margin:0 auto;padding:18px 20px 32px}
-.top-header-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 18px;margin-bottom:16px;box-shadow:0 1px 3px rgba(15,23,42,0.05);}
-.tab-btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:9px;padding:7px 13px;font-size:12px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:5px}
-.tab-btn:hover{background:#f1f5f9}
-.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:16px}
-.kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px}
-.kpi-title{font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:4px}
-.kpi-val{font-size:22px;font-weight:800}
-.kpi-sub{font-size:11.5px;color:var(--text-dim);margin-top:4px}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}
-.table-scroll{overflow-x:auto;border:1px solid var(--border);border-radius:8px}
-table{width:100%;min-width:680px;border-collapse:collapse;font-size:13px;background:var(--surface);font-variant-numeric:tabular-nums}
-th,td{padding:10px 8px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap}
-th{background:var(--surface-2);color:var(--text-dim);font-size:11.5px;font-weight:600}
-.ltr-inline{direction:ltr;unicode-bidi:embed}
-.win{color:var(--green);font-weight:700}
-.loss{color:var(--red);font-weight:700}
-.form-badge{border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:600;border:1px solid}
-.form-hot{background:var(--green-bg);color:var(--green);border-color:#16a34a55}
-.form-stable{background:var(--blue-bg);color:var(--blue);border-color:#2563eb44}
-.form-cold_drop{background:var(--amber-bg);color:var(--amber);border-color:#b4530955}
-.form-weak{background:var(--red-bg);color:var(--red);border-color:#dc262644}
-.gate-badge{background:var(--purple-bg);color:var(--purple);border:1px solid #9333ea44;border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:600}
+:root{
+  --canvas:#f8fafc;
+  --surface:#ffffff;
+  --surface-subtle:#f1f5f9;
+  --border:#e2e8f0;
+  --border-strong:#cbd5e1;
+  --ink:#0f172a;
+  --ink-secondary:#334155;
+  --ink-muted:#64748b;
+  --accent:#0f766e;
+  --accent-bg:#f0fdfa;
+  --blue:#1d4ed8;
+  --green:#15803d;
+  --amber:#b45309;
+  --red:#dc2626;
+}
+body{
+  background:var(--canvas);
+  color:var(--ink);
+  font-family:"Vazirmatn","Plus Jakarta Sans",Tahoma,Arial,sans-serif;
+  margin:0;
+  padding:0;
+  font-size:14px;
+  line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+.mono-num{
+  font-family:"JetBrains Mono","Plus Jakarta Sans",monospace;
+  font-variant-numeric:tabular-nums;
+  direction:ltr;
+  unicode-bidi:isolate;
+}
+.kpi-unit{
+  font-family:"Vazirmatn","Plus Jakarta Sans",Tahoma,Arial,sans-serif;
+  font-size:13px;
+  font-weight:600;
+  color:var(--ink-muted);
+}
+.page-shell{max-width:1360px;margin:0 auto;padding:20px 24px 48px}
+
+/* Clean 3-zone top navigation bar */
+.top-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:24px;
+  padding-bottom:16px;
+  margin-bottom:24px;
+  border-bottom:1px solid var(--border);
+}
+.brand-title{
+  font-size:20px;
+  font-weight:800;
+  color:var(--ink);
+  margin:0;
+  white-space:nowrap;
+}
+.top-nav{
+  display:flex;
+  align-items:center;
+  gap:20px;
+}
+.nav-link{
+  color:var(--ink-secondary);
+  text-decoration:none;
+  font-size:13.5px;
+  font-weight:600;
+  white-space:nowrap;
+  padding:4px 0;
+  border-bottom:2px solid transparent;
+  transition:color .15s,border-color .15s;
+}
+.nav-link:hover{color:var(--ink);border-bottom-color:var(--accent)}
+.primary-link{
+  background:var(--ink);
+  color:#fff;
+  text-decoration:none;
+  padding:8px 16px;
+  border-radius:8px;
+  font-size:13px;
+  font-weight:600;
+  white-space:nowrap;
+  transition:opacity .15s;
+}
+.primary-link:hover{opacity:.88}
+
+/* Executive KPI strip: single flat surface with hairline dividers */
+.kpi-strip{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px;
+  margin-bottom:24px;
+}
+.kpi-cell{
+  padding:18px 20px;
+  border-left:1px solid var(--border);
+}
+.kpi-cell:last-child{border-left:none}
+.kpi-label{font-size:12px;font-weight:600;color:var(--ink-muted);margin-bottom:6px}
+.kpi-figure{font-size:22px;font-weight:800;line-height:1.25;color:var(--ink)}
+.kpi-note{font-size:12px;color:var(--ink-muted);margin-top:6px;line-height:1.5}
+
+/* Filter & control toolbar */
+.controls-bar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-bottom:14px;
+}
+.segmented-tabs{
+  display:inline-flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px;
+  background:var(--surface-subtle);
+  padding:4px;
+  border-radius:10px;
+  border:1px solid var(--border);
+}
+.seg-btn{
+  border:none;
+  background:transparent;
+  color:var(--ink-secondary);
+  font-family:inherit;
+  font-size:12.5px;
+  font-weight:600;
+  padding:6px 12px;
+  border-radius:7px;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:background .15s,color .15s;
+}
+.seg-btn:hover{color:var(--ink)}
+.seg-btn.active{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(15,23,42,0.08)}
+
+.controls-right{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.search-input,.sort-select{
+  background:var(--surface);
+  border:1px solid var(--border-strong);
+  border-radius:8px;
+  padding:7px 12px;
+  font-family:inherit;
+  font-size:13px;
+  color:var(--ink);
+}
+.search-input{min-width:220px}
+.search-input:focus,.sort-select:focus{outline:2px solid rgba(15,118,110,0.25);border-color:var(--accent)}
+.ghost-btn{
+  background:var(--surface);
+  border:1px solid var(--border-strong);
+  color:var(--ink-secondary);
+  border-radius:8px;
+  padding:7px 12px;
+  font-family:inherit;
+  font-size:12.5px;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.ghost-btn:hover{border-color:var(--ink);color:var(--ink)}
+
+/* Main Data Surface */
+.panel{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px;
+  overflow:hidden;
+  margin-bottom:24px;
+}
+.panel-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:8px;
+  padding:16px 20px;
+  border-bottom:1px solid var(--border);
+}
+.panel-title{font-size:16px;font-weight:700;margin:0;color:var(--ink)}
+.panel-sub{font-size:12.5px;color:var(--ink-muted)}
+.table-wrap{overflow-x:auto}
+table{width:100%;min-width:920px;border-collapse:collapse;font-size:13px}
+th,td{padding:12px 12px;text-align:center;border-bottom:1px solid var(--border);vertical-align:middle}
+th{
+  background:var(--canvas);
+  color:var(--ink-muted);
+  font-size:12px;
+  font-weight:600;
+  white-space:nowrap;
+}
+.text-right{text-align:right}
+.city-row{cursor:pointer;transition:background .12s}
+.city-row:hover td{background:#f8fafc}
+.city-row.is-open td{background:var(--accent-bg)}
+.city-title-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.cell-sub{font-size:11.5px;color:var(--ink-muted);margin-top:2px;line-height:1.4}
+.us-tag{font-family:"JetBrains Mono",monospace;font-size:10.5px;font-weight:700;color:var(--ink-muted)}
+.models-line{font-size:12px;color:var(--ink-secondary)}
+.muted{color:var(--ink-muted)}
+.win{color:var(--green)}
+.loss{color:var(--red)}
+.tone-sniper{color:var(--green);font-weight:700}
+.tone-shield{color:var(--accent);font-weight:700}
+.tone-metar{color:var(--amber);font-weight:700}
+.tone-gold{color:#a16207;font-weight:700}
+.tone-warn{color:#c2410c;font-weight:700}
+.mode-text{font-size:13px}
+.live-inline{font-size:11.5px}
+
+.expand-btn{
+  background:transparent;
+  border:1px solid var(--border-strong);
+  color:var(--ink-secondary);
+  border-radius:7px;
+  padding:5px 10px;
+  font-family:inherit;
+  font-size:12px;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.city-row.is-open .expand-btn{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* Expandable Per-City Dossier Drawer */
+.dossier-cell{padding:0!important;background:#fbfdff;text-align:right!important}
+.dossier-grid{
+  display:grid;
+  grid-template-columns:1.35fr 1fr 1fr;
+  gap:0;
+}
+.dossier-col{
+  padding:18px 22px;
+  border-left:1px solid var(--border);
+}
+.dossier-col:last-child{border-left:none}
+.dossier-heading{
+  font-size:13.5px;
+  font-weight:700;
+  color:var(--ink);
+  margin:0 0 12px 0;
+  padding-bottom:8px;
+  border-bottom:1px solid var(--border);
+}
+.playbook-list{margin:0;padding:0}
+.playbook-list dt{font-size:11.5px;font-weight:700;color:var(--ink-muted);margin-top:9px}
+.playbook-list dt:first-child{margin-top:0}
+.playbook-list dd{margin:2px 0 0 0;font-size:13px;color:var(--ink-secondary);line-height:1.6}
+.trap-text{color:#9a3412!important;font-weight:500}
+.meta-line{font-size:12.5px;color:var(--ink-secondary);margin-bottom:8px;line-height:1.55}
+.meta-line span:first-child{color:var(--ink-muted)}
+.live-box{
+  margin-top:12px;
+  padding-top:12px;
+  border-top:1px solid var(--border);
+  font-size:12.5px;
+  color:var(--ink);
+}
+.live-box-title{font-size:11.5px;font-weight:700;color:var(--accent);margin-bottom:4px}
+.inline-action-link{
+  display:inline-block;
+  margin-top:8px;
+  color:var(--blue);
+  font-weight:700;
+  font-size:12.5px;
+  text-decoration:none;
+}
+.inline-action-link:hover{text-decoration:underline}
+
+/* Compact Signal Guard Proof Footer */
+.guard-summary-row td{font-size:13px;padding:10px 12px}
+.guard-pass td{background:#f0fdf4}
+.guard-block td{background:#fef2f2}
+.footnote-bar{
+  padding:12px 20px;
+  font-size:12px;
+  color:var(--ink-muted);
+  border-top:1px solid var(--border);
+  background:var(--canvas);
+}
+
+@media (max-width: 1024px){
+  .kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi-cell{border-bottom:1px solid var(--border)}
+  .dossier-grid{grid-template-columns:1fr}
+  .dossier-col{border-left:none;border-bottom:1px solid var(--border)}
+  .dossier-col:last-child{border-bottom:none}
+}
+@media (max-width: 640px){
+  .page-shell{padding:14px 14px 32px}
+  .kpi-strip{grid-template-columns:1fr}
+  .top-bar{flex-direction:column;align-items:flex-start;gap:12px}
+}
 </style>
 </head>
 <body>
-<div class="container">
-  <header class="top-header-bar">
-    <h1 style="font-size:19px;margin:0">🔬 آزمایشگاه کمّی و استراتژی شهرها (Quant Strategy Lab)</h1>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <a href="simple.html" class="tab-btn">← بازگشت به داشبورد ساده</a>
-      <a id="strategyDailyReportLink" href="/api/daily-report" class="tab-btn" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe">📅 گزارش روزانه (JSON)</a>
-    </div>
+<div class="page-shell">
+  <header class="top-bar">
+    <h1 class="brand-title">آزمایشگاه استراتژی و کتابچهٔ معامله‌گری شهرها</h1>
+    <nav class="top-nav" aria-label="ناوبری آزمایشگاه">
+      <a href="#city-matrix" class="nav-link">کتابچهٔ ۲۸ شهر</a>
+      <a href="#guard-proof" class="nav-link">آزمون گارد کیفیت</a>
+      <a id="strategyDailyReportLink" href="/api/daily-report" class="nav-link">گزارش روزانه (JSON)</a>
+    </nav>
+    <a href="simple.html" class="primary-link">بازگشت به داشبورد ساده ←</a>
   </header>
-  <main>
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-title">تعداد کل معاملات بسته‌شده (Forensic History)</div>
-        <div class="kpi-val">${closedCount}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">نرخ برد معاملات (Win Rate)</div>
-        <div class="kpi-val" style="color:var(--green)">${winRate}%</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">میانگین برآیند هر معامله</div>
-        <div class="kpi-val ltr-inline" style="color:${Number(avgPnl) >= 0 ? 'var(--green)' : 'var(--red)'}">${Number(avgPnl) >= 0 ? '+' : ''}${avgPnl}%</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">حالت فعلی گارد کیفیت سیگنال</div>
-        <div class="kpi-val" style="font-size:17px;color:${guardCfg.mode === 'ENFORCE' ? 'var(--green)' : 'var(--amber)'}">${guardCfg.mode === 'ENFORCE' ? '🛡️ مسدودسازی (ENFORCE)' : '🟡 هشدار ایمن (ADVISORY)'}</div>
-        <div class="kpi-sub">حداکثر اسپرد: <span class="ltr-inline">${guardCfg.maxSpreadCents}¢</span> • کف لبه مدل: <span class="ltr-inline">${guardCfg.minModelEdgeCents}¢</span> • گارد خلاء: <span class="ltr-inline">${guardCfg.liquidityVacuumGapCents}¢</span></div>
-      </div>
-    </div>
 
-    <div class="card">
-      <h2 style="margin-top:0;font-size:15.5px">🛡️ بک‌تست تجربی گارد کیفیت سیگنال روی تاریخچه معاملات (${bt.sampleSize} معامله دارای داده Bid و Fair)</h2>
-      <div class="table-scroll">
+  <main>
+    <section class="kpi-strip" aria-label="خلاصه عملکرد سیستم">
+      <div class="kpi-cell">
+        <div class="kpi-label">شهرهای آمادهٔ معامله (از ${summary.totalCities} شهر)</div>
+        <div class="kpi-figure"><span class="mono-num">${summary.sniperCitiesCount}</span> <span class="kpi-unit">تک‌باکت</span> · <span class="mono-num tone-shield">${summary.twoBucketEliteCount}</span> <span class="kpi-unit" style="color:var(--accent)">۲-باکتی ≥۸۵٪</span></div>
+        <div class="kpi-note">میانگین دقت باکت دقیق: <span class="mono-num">${summary.avgExactHitPct}%</span> · پوشش ±۱ باکت: <span class="mono-num">${summary.avgWithin1HitPct}%</span></div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">کارنامهٔ واقعی معاملات بسته‌شده</div>
+        <div class="kpi-figure"><span class="mono-num ${Number(avgPnl) >= 0 ? 'win' : ''}">${winRate}%</span> <span class="kpi-unit">نرخ برد</span></div>
+        <div class="kpi-note">مجموع <span class="mono-num">${closedCount}</span> معامله · میانگین برآیند: <span class="mono-num ${Number(avgPnl) >= 0 ? 'win' : 'loss'}">${Number(avgPnl) >= 0 ? '+' : ''}${avgPnl}%</span></div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">اثر واقعی گارد کیفیت سیگنال (${bt.sampleSize} معامله)</div>
+        <div class="kpi-figure"><span class="mono-num win">${fmtPct(bt.passed.avgPnlPct)}</span> <span class="kpi-unit">در برابر</span> <span class="mono-num loss">${fmtPct(bt.blocked.avgPnlPct)}</span></div>
+        <div class="kpi-note">حالت فعلی: <b>${guardCfg.mode === 'ENFORCE' ? 'مسدودسازی (ENFORCE)' : 'هشدار ایمن (ADVISORY)'}</b> · حداکثر اسپرد <span class="mono-num">${guardCfg.maxSpreadCents}¢</span></div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">فرصت‌های فعال امروز و کالیبراسیون</div>
+        <div class="kpi-figure"><span class="mono-num tone-shield">${summary.liveOpportunityCount}</span> <span class="kpi-unit">شهر با سیگنال طلایی یا ۲-باکتی</span></div>
+        <div class="kpi-note">حذف مدل‌های مخرب: فوری · چرخش فصلی: ۴ تا ۵ روز · مدل سایه: ۷ روز</div>
+      </div>
+    </section>
+
+    <section id="city-matrix">
+      <div class="controls-bar">
+        <div class="segmented-tabs" role="tablist" aria-label="فیلتر استراتژی شهرها">
+          <button type="button" class="seg-btn active" data-filter="all" onclick="setStrategyFilter('all', this)">همه (${summary.totalCities})</button>
+          <button type="button" class="seg-btn" data-filter="sniper" onclick="setStrategyFilter('sniper', this)">تک‌باکت مطمئن (${summary.sniperCitiesCount})</button>
+          <button type="button" class="seg-btn" data-filter="elite2" onclick="setStrategyFilter('elite2', this)">۲-باکتی ≥۸۵٪ (${summary.twoBucketEliteCount})</button>
+          <button type="button" class="seg-btn" data-filter="metar" onclick="setStrategyFilter('metar', this)">فقط D0 + METAR (${summary.metarHunterCount})</button>
+          <button type="button" class="seg-btn" data-filter="live" onclick="setStrategyFilter('live', this)">فرصت زنده امروز (${summary.liveOpportunityCount})</button>
+        </div>
+        <div class="controls-right">
+          <input type="search" id="labCitySearch" class="search-input" placeholder="جستجوی شهر، ایستگاه یا اقلیم..." aria-label="جستجوی شهر" oninput="applyLabFilters()">
+          <select id="labSortSelect" class="sort-select" aria-label="مرتب‌سازی شهرها" onchange="sortLabRows()">
+            <option value="within1">مرتب‌سازی: بهترین پوشش ۲-باکتی (±۱)</option>
+            <option value="exact" selected>مرتب‌سازی: بهترین دقت باکت دقیق</option>
+            <option value="pnl">مرتب‌سازی: بهترین سود معاملات شما</option>
+            <option value="mae">مرتب‌سازی: کمترین خطا (MAE)</option>
+          </select>
+          <button type="button" id="toggleAllBtn" class="ghost-btn" onclick="toggleAllDossiers()">باز کردن همه راهنماها</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">ماتریس تخصصی و راهنمای معامله‌گری اختصاصی هر شهر</h2>
+          <span class="panel-sub">روی هر شهر کلیک کنید تا تاکتیک ورود، پنجرهٔ زمانی، تلهٔ ایستگاه و کارنامهٔ واقعی معاملات شما باز شود</span>
+        </div>
+        <div class="table-wrap">
+          <table id="strategyCityTable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th class="text-right">شهر و ایستگاه رسمی</th>
+                <th class="text-right">استراتژی پیشنهادی</th>
+                <th>باکت دقیق</th>
+                <th>پوشش ۲-باکتی (±۱)</th>
+                <th>خطا (MAE)</th>
+                <th class="text-right">زیرمدل‌های فعال</th>
+                <th>معاملات شما</th>
+                <th>کتابچهٔ شهر</th>
+              </tr>
+            </thead>
+            <tbody id="strategyCityBody">${cityRowsHtml}</tbody>
+          </table>
+        </div>
+        <div id="labEmptyState" class="footnote-bar" style="display:none;text-align:center">هیچ شهری با فیلتر فعلی مطابقت ندارد.</div>
+      </div>
+    </section>
+
+    <section id="guard-proof" class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">اثبات تجربی گارد کیفیت سیگنال روی تاریخچهٔ معاملات شما</h2>
+        <span class="panel-sub">${bt.sampleSize} معاملهٔ بسته‌شده دارای دادهٔ Bid و ارزش منصفانه مدل</span>
+      </div>
+      <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>دسته معاملات</th><th>تعداد</th><th>برد / باخت</th><th>نرخ برد (WR)</th>
-              <th>میانگین PnL</th><th>برآیند تجمعی ($1/معامله)</th><th>ضرر سنگین (≤ -50%)</th>
+              <th class="text-right">دستهٔ معاملات</th>
+              <th>تعداد</th>
+              <th>برد / باخت</th>
+              <th>نرخ برد</th>
+              <th>میانگین PnL</th>
+              <th>برآیند تجمعی ($1/معامله)</th>
+              <th>ضرر سنگین (≤ -50%)</th>
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td><b>کل معاملات بدون فیلتر (Baseline)</b></td>
-              <td class="ltr-inline">${bt.baseline.count}</td>
-              <td class="ltr-inline">${bt.baseline.wins} / ${bt.baseline.losses}</td>
-              <td class="ltr-inline">${bt.baseline.winRatePct}%</td>
-              <td class="ltr-inline ${bt.baseline.avgPnlPct >= 0 ? 'win' : 'loss'}">${fmtPct(bt.baseline.avgPnlPct)}</td>
-              <td class="ltr-inline ${bt.baseline.totalUnitPnl >= 0 ? 'win' : 'loss'}">${fmtUnit(bt.baseline.totalUnitPnl)}</td>
-              <td class="ltr-inline">${bt.baseline.severeLossCount}</td>
+            <tr class="guard-summary-row">
+              <td class="text-right"><b>کل معاملات بدون فیلتر (Baseline)</b></td>
+              <td class="mono-num">${bt.baseline.count}</td>
+              <td class="mono-num">${bt.baseline.wins} / ${bt.baseline.losses}</td>
+              <td class="mono-num">${bt.baseline.winRatePct}%</td>
+              <td class="mono-num ${bt.baseline.avgPnlPct >= 0 ? 'win' : 'loss'}">${fmtPct(bt.baseline.avgPnlPct)}</td>
+              <td class="mono-num ${bt.baseline.totalUnitPnl >= 0 ? 'win' : 'loss'}">${fmtUnit(bt.baseline.totalUnitPnl)}</td>
+              <td class="mono-num">${bt.baseline.severeLossCount}</td>
             </tr>
-            <tr style="background:rgba(232,248,238,0.45)">
-              <td><b>🟢 معاملات تاییدشده توسط گارد کیفیت</b></td>
-              <td class="ltr-inline">${bt.passed.count}</td>
-              <td class="ltr-inline">${bt.passed.wins} / ${bt.passed.losses}</td>
-              <td class="ltr-inline win">${bt.passed.winRatePct}%</td>
-              <td class="ltr-inline ${bt.passed.avgPnlPct >= 0 ? 'win' : 'loss'}">${fmtPct(bt.passed.avgPnlPct)}</td>
-              <td class="ltr-inline ${bt.passed.totalUnitPnl >= 0 ? 'win' : 'loss'}">${fmtUnit(bt.passed.totalUnitPnl)}</td>
-              <td class="ltr-inline win">${bt.passed.severeLossCount}</td>
+            <tr class="guard-summary-row guard-pass">
+              <td class="text-right"><b>معاملات تاییدشده توسط گارد کیفیت</b></td>
+              <td class="mono-num">${bt.passed.count}</td>
+              <td class="mono-num">${bt.passed.wins} / ${bt.passed.losses}</td>
+              <td class="mono-num win"><b>${bt.passed.winRatePct}%</b></td>
+              <td class="mono-num ${bt.passed.avgPnlPct >= 0 ? 'win' : 'loss'}"><b>${fmtPct(bt.passed.avgPnlPct)}</b></td>
+              <td class="mono-num ${bt.passed.totalUnitPnl >= 0 ? 'win' : 'loss'}"><b>${fmtUnit(bt.passed.totalUnitPnl)}</b></td>
+              <td class="mono-num win">${bt.passed.severeLossCount}</td>
             </tr>
-            <tr style="background:rgba(253,236,235,0.45)">
-              <td><b>🔴 معاملات شکننده / مسدودشده توسط گارد</b></td>
-              <td class="ltr-inline">${bt.blocked.count}</td>
-              <td class="ltr-inline">${bt.blocked.wins} / ${bt.blocked.losses}</td>
-              <td class="ltr-inline">${bt.blocked.winRatePct}%</td>
-              <td class="ltr-inline ${bt.blocked.avgPnlPct >= 0 ? 'win' : 'loss'}">${fmtPct(bt.blocked.avgPnlPct)}</td>
-              <td class="ltr-inline ${bt.blocked.totalUnitPnl >= 0 ? 'win' : 'loss'}">${fmtUnit(bt.blocked.totalUnitPnl)}</td>
-              <td class="ltr-inline loss">${bt.blocked.severeLossCount}</td>
+            <tr class="guard-summary-row guard-block">
+              <td class="text-right"><b>معاملات شکننده / مسدودشده توسط گارد</b></td>
+              <td class="mono-num">${bt.blocked.count}</td>
+              <td class="mono-num">${bt.blocked.wins} / ${bt.blocked.losses}</td>
+              <td class="mono-num">${bt.blocked.winRatePct}%</td>
+              <td class="mono-num ${bt.blocked.avgPnlPct >= 0 ? 'win' : 'loss'}">${fmtPct(bt.blocked.avgPnlPct)}</td>
+              <td class="mono-num ${bt.blocked.totalUnitPnl >= 0 ? 'win' : 'loss'}">${fmtUnit(bt.blocked.totalUnitPnl)}</td>
+              <td class="mono-num loss">${bt.blocked.severeLossCount}</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <div class="kpi-sub" style="margin-top:8px">
-        • معاملات با شانس مدل صفر (0¢): <b>${bt.zeroFairCount} مورد</b> با میانگین <b>${fmtPct(bt.zeroFairAvgPnlPct)}</b> &nbsp;|&nbsp;
-        • خروج‌های خودکارِ گرفتار در خلاء نقدینگی (شکاف Mid-Bid ≥ ${guardCfg.liquidityVacuumGapCents}¢): <b>${bt.vacuumExitsCount} مورد</b>
+      <div class="footnote-bar">
+        معاملات با ارزش منصفانهٔ صفر (0¢): <b class="mono-num">${bt.zeroFairCount}</b> مورد با میانگین <b class="mono-num">${fmtPct(bt.zeroFairAvgPnlPct)}</b>
+        &nbsp;·&nbsp;
+        خروج‌های گرفتار در خلاء نقدینگی (شکاف Mid-Bid ≥ ${guardCfg.liquidityVacuumGapCents}¢): <b class="mono-num">${bt.vacuumExitsCount}</b> مورد
       </div>
-    </div>
-
-    <div class="card">
-      <h2 style="margin-top:0;font-size:15.5px">ماتریس استراتژی، وزن زیرمدل‌ها (EWMA BMA) و تصمیم گیت کالیبراسیون</h2>
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th><th>شهر</th><th>وضعیت فرم</th><th>دقت باکت دقیق</th>
-              <th>دقت ±1 باکت</th><th>MAE اخیر</th><th>بایاس اخیر</th>
-              <th>وزن زیرمدل‌ها (BMA)</th><th>تصمیم گیت</th>
-            </tr>
-          </thead>
-          <tbody>${cityRows}</tbody>
-        </table>
-      </div>
-    </div>
+    </section>
   </main>
 </div>
 <script>
+var activeLabFilter = 'all';
+var allDossiersExpanded = false;
+
+function toggleDossier(detailId, rowEl) {
+  var detailRow = document.getElementById(detailId);
+  if (!detailRow) return;
+  var isOpen = detailRow.style.display !== 'none';
+  detailRow.style.display = isOpen ? 'none' : '';
+  if (rowEl) {
+    rowEl.classList.toggle('is-open', !isOpen);
+    var btn = rowEl.querySelector('.expand-btn');
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(!isOpen));
+      btn.textContent = isOpen ? 'راهنمای شهر ▾' : 'بستن راهنما ▴';
+    }
+  }
+}
+
+function toggleAllDossiers() {
+  allDossiersExpanded = !allDossiersExpanded;
+  var rows = document.querySelectorAll('#strategyCityBody tr.city-row');
+  rows.forEach(function(row) {
+    if (row.style.display === 'none') return;
+    var city = row.getAttribute('data-city');
+    var dRow = document.getElementById('dossier-' + city);
+    if (!dRow) return;
+    dRow.style.display = allDossiersExpanded ? '' : 'none';
+    row.classList.toggle('is-open', allDossiersExpanded);
+    var btn = row.querySelector('.expand-btn');
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(allDossiersExpanded));
+      btn.textContent = allDossiersExpanded ? 'بستن راهنما ▴' : 'راهنمای شهر ▾';
+    }
+  });
+  var tBtn = document.getElementById('toggleAllBtn');
+  if (tBtn) tBtn.textContent = allDossiersExpanded ? 'بستن همه راهنماها' : 'باز کردن همه راهنماها';
+}
+
+function setStrategyFilter(filterName, btnEl) {
+  activeLabFilter = filterName;
+  document.querySelectorAll('.seg-btn').forEach(function(b) { b.classList.remove('active'); });
+  if (btnEl) btnEl.classList.add('active');
+  applyLabFilters();
+}
+
+function applyLabFilters() {
+  var q = (document.getElementById('labCitySearch')?.value || '').trim().toLowerCase();
+  var rows = document.querySelectorAll('#strategyCityBody tr.city-row');
+  var visibleCount = 0;
+  rows.forEach(function(row) {
+    var searchHay = row.getAttribute('data-search') || '';
+    var mode = row.getAttribute('data-mode') || '';
+    var isElite2 = row.getAttribute('data-elite2') === '1';
+    var isLive = row.getAttribute('data-live') === '1';
+    var matchesFilter =
+      activeLabFilter === 'all' ||
+      (activeLabFilter === 'sniper' && mode === 'SINGLE_SNIPER') ||
+      (activeLabFilter === 'elite2' && isElite2) ||
+      (activeLabFilter === 'metar' && mode === 'INTRADAY_METAR_HUNTER') ||
+      (activeLabFilter === 'live' && isLive);
+    var matchesQuery = !q || searchHay.indexOf(q) !== -1;
+    var show = matchesFilter && matchesQuery;
+    row.style.display = show ? '' : 'none';
+    var city = row.getAttribute('data-city');
+    var dRow = document.getElementById('dossier-' + city);
+    if (dRow && !show) {
+      dRow.style.display = 'none';
+      row.classList.remove('is-open');
+    }
+    if (show) {
+      visibleCount++;
+      var idxCell = row.querySelector('td');
+      if (idxCell) idxCell.textContent = String(visibleCount);
+    }
+  });
+  var emptyEl = document.getElementById('labEmptyState');
+  if (emptyEl) emptyEl.style.display = visibleCount === 0 ? '' : 'none';
+}
+
+function sortLabRows() {
+  var metric = document.getElementById('labSortSelect')?.value || 'exact';
+  var tbody = document.getElementById('strategyCityBody');
+  if (!tbody) return;
+  var pairs = [];
+  tbody.querySelectorAll('tr.city-row').forEach(function(row) {
+    var city = row.getAttribute('data-city');
+    var dRow = document.getElementById('dossier-' + city);
+    pairs.push({ row: row, dRow: dRow });
+  });
+  pairs.sort(function(a, b) {
+    if (metric === 'within1') {
+      return (Number(b.row.getAttribute('data-within1')) - Number(a.row.getAttribute('data-within1'))) ||
+             (Number(b.row.getAttribute('data-exact')) - Number(a.row.getAttribute('data-exact')));
+    }
+    if (metric === 'pnl') {
+      return Number(b.row.getAttribute('data-pnl')) - Number(a.row.getAttribute('data-pnl'));
+    }
+    if (metric === 'mae') {
+      return Number(a.row.getAttribute('data-mae')) - Number(b.row.getAttribute('data-mae'));
+    }
+    return (Number(b.row.getAttribute('data-exact')) - Number(a.row.getAttribute('data-exact'))) ||
+           (Number(b.row.getAttribute('data-within1')) - Number(a.row.getAttribute('data-within1')));
+  });
+  pairs.forEach(function(p) {
+    tbody.appendChild(p.row);
+    if (p.dRow) tbody.appendChild(p.dRow);
+  });
+  applyLabFilters();
+}
+
 (function() {
   var host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
   var proto = (window.location && window.location.protocol) ? window.location.protocol.toLowerCase() : '';
@@ -3270,7 +3813,7 @@ th{background:var(--surface-2);color:var(--text-dim);font-size:11.5px;font-weigh
     if (link) {
       link.href = 'lock_history.csv';
       link.setAttribute('download', 'lock_history.csv');
-      link.textContent = '⬇ دانلود تاریخچه معاملات (CSV)';
+      link.textContent = 'دانلود تاریخچه معاملات (CSV)';
     }
   }
 })();

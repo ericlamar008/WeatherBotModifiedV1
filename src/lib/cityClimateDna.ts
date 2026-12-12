@@ -825,6 +825,8 @@ export interface TwoBucketCoverageSuggestion {
   combinedAskCents: number;
   combinedModelProbPct: number;
   expectedEdgeCents: number;
+  isNearCertain?: boolean;
+  historicalWithin1Pct?: number | null;
   reason: string;
 }
 
@@ -833,6 +835,8 @@ export interface SignalTieringAssessment {
   badgeLabel: string | null;
   goldenReasons: string[];
   twoBucketSuggestion: TwoBucketCoverageSuggestion | null;
+  /** Always populated when the top 2 adjacent buckets have near-certain combined coverage (~80-100%) */
+  highCertaintyTwoBucket: TwoBucketCoverageSuggestion | null;
   marketImpliedTemp: number | null;
   marketDivergenceGap: number | null;
   marketDivergenceWarning: string | null;
@@ -842,6 +846,8 @@ export interface SignalTieringAssessment {
  * Computes non-destructive Signal Tiering (Phase 4):
  * - 🏆 GOLDEN: D0 + tight inter-model agreement + safe distance from .5° knife-edge + (optional METAR confirmation)
  * - 🛡️ TWO_BUCKET: Boundary-fragile (.5° edge) or volatile microclimate where top 2 adjacent buckets have combined cost <= 86¢ and positive edge
+ * - 🛡️ highCertaintyTwoBucket: ALWAYS identifies the exact 2 adjacent buckets when combined model probability >= 80%
+ *   (or >= 72% in cities with historical +-1 bucket accuracy >= 85%) so the dashboard can visually highlight them.
  * - ⚠️ MARKET_DIVERGENCE: Flags when Polymarket's implied temperature diverges >= 1.5°C / 2.7°F from model mean, cross-checked with live METAR
  */
 export function evaluateSignalTiering(params: {
@@ -853,6 +859,7 @@ export function evaluateSignalTiering(params: {
   modelSpread: number | null;
   observedIntradayTemp: number | null;
   isProxyObs: boolean;
+  historicalWithin1Pct?: number | null;
   buckets: DistributionBucket[];
   labelForBucket: (b: DistributionBucket) => string;
 }): SignalTieringAssessment {
@@ -865,6 +872,7 @@ export function evaluateSignalTiering(params: {
     modelSpread,
     observedIntradayTemp,
     isProxyObs,
+    historicalWithin1Pct,
     buckets,
     labelForBucket,
   } = params;
@@ -880,6 +888,7 @@ export function evaluateSignalTiering(params: {
       badgeLabel: null,
       goldenReasons: [],
       twoBucketSuggestion: null,
+      highCertaintyTwoBucket: null,
       marketImpliedTemp: null,
       marketDivergenceGap: null,
       marketDivergenceWarning: null,
@@ -934,8 +943,9 @@ export function evaluateSignalTiering(params: {
   const safeBoundaryMargin = isF ? 0.45 : 0.22; // >= 0.22°C from .5 boundary means |pred - round| <= 0.28°C
   const isNearBoundary = Number.isFinite(distToBoundary) && distToBoundary < safeBoundaryMargin;
 
-  // 3. Evaluate 2-Bucket Adjacent Coverage suggestion (especially for boundary/microclimate markets)
+  // 3. Evaluate 2-Bucket Adjacent Coverage (both tactical suggestion and near-certain highlight pair)
   let twoBucketSuggestion: TwoBucketCoverageSuggestion | null = null;
+  let highCertaintyTwoBucket: TwoBucketCoverageSuggestion | null = null;
   if (sortedByProb.length >= 2) {
     const top2 = sortedByProb[1];
     const r1 = top1.range!;
@@ -952,9 +962,34 @@ export function evaluateSignalTiering(params: {
       const combinedProb = p1 + p2;
       const combinedCost = ask1 + ask2;
       const edgeCents = Number(((combinedProb - combinedCost) * 100).toFixed(1));
+      const histW1 =
+        historicalWithin1Pct != null && Number.isFinite(Number(historicalWithin1Pct))
+          ? Number(historicalWithin1Pct)
+          : null;
+
+      // Always highlight the exact 2 adjacent buckets when combined 2-bucket hit probability is near 100%
+      // (live model coverage >= 80%, or >= 72% backed by >= 85% historical +-1 bucket accuracy)
+      const isNearCertainPair =
+        combinedProb >= 0.8 || (histW1 != null && histW1 >= 85 && combinedProb >= 0.72);
+
+      if (isNearCertainPair) {
+        const histNote = histW1 != null && histW1 >= 80 ? ` | سابقه ±۱ باکت شهر: ${histW1.toFixed(0)}٪` : '';
+        highCertaintyTwoBucket = {
+          primaryMarketId: String(top1.market_id),
+          secondaryMarketId: String(top2.market_id),
+          primaryLabel: labelForBucket(top1),
+          secondaryLabel: labelForBucket(top2),
+          combinedAskCents: Math.round(combinedCost * 100),
+          combinedModelProbPct: Math.round(combinedProb * 100),
+          expectedEdgeCents: edgeCents,
+          isNearCertain: true,
+          historicalWithin1Pct: histW1,
+          reason: `زوج ۲-باکتی با پوشش بالا (${labelForBucket(top1)} + ${labelForBucket(top2)}): شانس مدل ${Math.round(combinedProb * 100)}٪ • جمع هزینه ${Math.round(combinedCost * 100)}¢${histNote}`,
+        };
+      }
 
       if (
-        (isNearBoundary || dna.microclimateVolatile) &&
+        (isNearBoundary || dna.microclimateVolatile || (histW1 != null && histW1 >= 85)) &&
         combinedProb >= 0.72 &&
         combinedCost > 0.15 &&
         combinedCost <= 0.86 &&
@@ -962,7 +997,9 @@ export function evaluateSignalTiering(params: {
       ) {
         const why = isNearBoundary
           ? 'پیش‌بینی لبِ مرز باکت است'
-          : `اقلیم پرنوسان (${dna.climateLabelFa})`;
+          : histW1 != null && histW1 >= 85
+            ? `سابقهٔ ۲-باکتی شهر بسیار بالا (${histW1.toFixed(0)}٪)`
+            : `اقلیم پرنوسان (${dna.climateLabelFa})`;
         twoBucketSuggestion = {
           primaryMarketId: String(top1.market_id),
           secondaryMarketId: String(top2.market_id),
@@ -971,6 +1008,8 @@ export function evaluateSignalTiering(params: {
           combinedAskCents: Math.round(combinedCost * 100),
           combinedModelProbPct: Math.round(combinedProb * 100),
           expectedEdgeCents: edgeCents,
+          isNearCertain: isNearCertainPair,
+          historicalWithin1Pct: histW1,
           reason: `${why} — پوشش ۲ باکت (${labelForBucket(top1)} + ${labelForBucket(top2)}) با شانس ${Math.round(combinedProb * 100)}٪ و جمع هزینه ${Math.round(combinedCost * 100)}¢`,
         };
       }
@@ -1008,6 +1047,7 @@ export function evaluateSignalTiering(params: {
       badgeLabel: metarConfirmed ? '🏆 سیگنال طلایی + تأیید METAR' : '🏆 سیگنال طلایی (هم‌گرایی بالا)',
       goldenReasons,
       twoBucketSuggestion,
+      highCertaintyTwoBucket,
       marketImpliedTemp,
       marketDivergenceGap,
       marketDivergenceWarning,
@@ -1020,6 +1060,7 @@ export function evaluateSignalTiering(params: {
       badgeLabel: `🛡️ پوشش ۲-باکت پیشنهادی: ${twoBucketSuggestion.primaryLabel} + ${twoBucketSuggestion.secondaryLabel} (${twoBucketSuggestion.combinedAskCents}¢)`,
       goldenReasons,
       twoBucketSuggestion,
+      highCertaintyTwoBucket,
       marketImpliedTemp,
       marketDivergenceGap,
       marketDivergenceWarning,
@@ -1031,6 +1072,7 @@ export function evaluateSignalTiering(params: {
     badgeLabel: null,
     goldenReasons,
     twoBucketSuggestion: null,
+    highCertaintyTwoBucket,
     marketImpliedTemp,
     marketDivergenceGap,
     marketDivergenceWarning,

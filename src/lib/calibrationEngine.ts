@@ -1105,6 +1105,7 @@ export function enrichMarketWithSmartGate(m: MarketRecord, profile: CityFormProf
       modelSpread: modelSpread,
       observedIntradayTemp: obsBound != null ? Number(obsBound) : null,
       isProxyObs: isProxyStation,
+      historicalWithin1Pct: profile?.recent_within1_pct ?? null,
       buckets: fullDist,
       labelForBucket: (b) => labelForRange(b.range, unitSym),
     });
