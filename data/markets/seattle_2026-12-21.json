@@ -5,10 +5,10 @@
   "unit": "F",
   "status": "open",
   "market_type": "max",
-  "hours_left": 29.87,
+  "hours_left": 29.73,
   "time_status": "local_day_open",
-  "last_scan": "2026-12-20T02:15:52.911Z",
-  "last_lite_refresh": "2026-12-21T01:45:54.835Z",
+  "last_scan": "2026-12-21T02:16:12.129Z",
+  "last_lite_refresh": "2026-12-21T02:16:12.129Z",
   "last_3h_baseline_at": "2026-12-21T01:45:54.835Z",
   "horizon_days": 1,
   "forecast_mean": 40.88,
@@ -27,7 +27,7 @@
     "ecmwf": 36.9,
     "gem": 41.5,
     "icon": 40.6,
-    "hrrr": 37.4
+    "hrrr": 37.1
   },
   "model_spread": 0.9,
   "observed_intraday_temp": null,
@@ -68,10 +68,10 @@
     "source_label": "NOAA AviationWeather METAR (KSEA)",
     "provider_note": "NWS / NOAA METAR رسمی فرودگاه",
     "url": "https://aviationweather.gov/data/metar/?id=KSEA",
-    "forecast_temp": 37.4,
-    "gap_vs_bot": -3.5,
-    "temp_change": 0.8,
-    "temp_pct_change": 2.2,
+    "forecast_temp": 37.1,
+    "gap_vs_bot": -3.8,
+    "temp_change": -0.3,
+    "temp_pct_change": -0.8,
     "target_bucket": null
   },
   "full_distribution": [
@@ -116,8 +116,8 @@
         48,
         999
       ],
-      "yes_price": 0.001,
-      "no_price": 0.999,
+      "yes_price": 0.0005,
+      "no_price": 0.9995,
       "best_bid": null,
       "best_ask": 0.001,
       "bid_ask_spread": 0,
@@ -127,21 +127,21 @@
       "no_token_id": "1067683657463150906864166844818182751732463425864911263721194303859466439169",
       "model_prob": 0.9205,
       "intraday_eliminated": false,
-      "belief_prob": 0.5987,
+      "belief_prob": 0.5985,
       "ev": null,
       "prev_scan6h_yes_price": 0.0005,
       "scan6h_yes_price": 0.0005,
-      "yes_price_6h_change": 0.0005,
-      "yes_price_6h_pct_change": 0.1,
+      "yes_price_6h_change": 0,
+      "yes_price_6h_pct_change": 0,
       "prev_scan6h_model_prob": 0.9235,
       "scan6h_model_prob": 0.9205,
       "model_prob_6h_change": -0.003,
       "model_prob_10m_change": -0.003,
       "model_prob_change": -0.003,
       "prev_10m_yes_price": 0.001,
-      "yes_price_10m_change": 0,
-      "yes_price_10m_pct_change": 0,
-      "yes_price_change": 0
+      "yes_price_10m_change": -0.0005,
+      "yes_price_10m_pct_change": -0.1,
+      "yes_price_change": -0.0005
     }
   ]
 }
