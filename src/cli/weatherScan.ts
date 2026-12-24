@@ -26,6 +26,7 @@ import {
   computeScanDeltas,
   DEFAULT_BELIEF_MODEL_WEIGHT,
   extractPolymarketSettledTemp,
+  extractSettledTempFromFullDistribution,
   getLocalDateAndHour,
   getMetarIcaoStation,
   lookupInterpolatedHourlyTemp,
@@ -168,8 +169,8 @@ export function parseTempRangeFromQuestion(question: string): [number, number] |
   const aboveMatch = /(-?\d+(?:\.\d+)?)\s*°?\s*[CF]?\s*(?:or higher|or above|or more)/i.exec(q);
   if (aboveMatch) return [Number(aboveMatch[1]), 999];
 
-  // Match range "between X-Y°F" or "X-Y°C" or "X to Y"
-  const rangeMatch = /(?:between\s+)?(-?\d+)\s*(?:-|–|to)\s*(-?\d+)\s*°?\s*[CF]?/i.exec(q);
+  // Match range "between X-Y°F", "between X°F and Y°F", "X-Y°C", or "X to Y"
+  const rangeMatch = /(?:between\s+)?(-?\d+)\s*(?:°?\s*[CF])?\s*(?:-|–|to|and)\s*(-?\d+)\s*°?\s*[CF]?/i.exec(q);
   if (rangeMatch) {
     const lo = Number(rangeMatch[1]);
     const hi = Number(rangeMatch[2]);
@@ -1043,9 +1044,15 @@ async function resolveEndedOpenMarkets(
       continue;
     }
     const isOpenMarket = mkt.status === 'open';
+    const existingSrc = String(mkt.resolution_actual_source || '').trim().toLowerCase();
     const isRecentMissingActual =
       mkt.status === 'resolved' && mkt.actual_temp == null && Boolean(mkt.date && mkt.date >= healCutoffDate);
-    if (!isOpenMarket && !isRecentMissingActual) continue;
+    const isRecentProvisionalActual =
+      mkt.status === 'resolved' &&
+      Boolean(mkt.date && mkt.date >= healCutoffDate) &&
+      existingSrc !== 'polymarket_settled_bucket' &&
+      existingSrc !== 'hko_official_daily';
+    if (!isOpenMarket && !isRecentMissingActual && !isRecentProvisionalActual) continue;
     if (!mkt.date) continue;
 
     const loc = LOCATIONS[mkt.city];
@@ -1061,35 +1068,12 @@ async function resolveEndedOpenMarkets(
     const events = await fetchJson<GammaEvent[]>(`${GAMMA_EVENTS_URL}?slug=${encodeURIComponent(slug)}`);
     const event = Array.isArray(events) && events.length > 0 ? events[0] : null;
 
-    let actualTemp: number | null = mkt.actual_temp ?? null;
-    let actualSource: string | null = null;
+    let actualTemp: number | null = isRecentProvisionalActual ? null : (mkt.actual_temp ?? null);
+    let actualSource: string | null = isRecentProvisionalActual ? null : (mkt.resolution_actual_source ?? null);
 
-    // Priority 1 (Hong Kong): Official HKO daily actuals (CLMMAXT / CLMMINT)
-    if (actualTemp == null && loc.resolve_source === 'hko') {
-      if (isMin && hkoMinActuals === null) hkoMinActuals = await fetchHkoOfficialActuals(true);
-      if (!isMin && hkoMaxActuals === null) hkoMaxActuals = await fetchHkoOfficialActuals(false);
-      const hkoMap = isMin ? hkoMinActuals : hkoMaxActuals;
-      const hkoDaily = hkoMap?.get(mkt.date);
-      if (hkoDaily != null) {
-        actualTemp = hkoDaily;
-        actualSource = 'hko_official_daily';
-      }
-    }
-
-    // Priority 2: Official NOAA routine METAR for airport stations (local calendar day, RMK T-group, no SPECI)
-    if (actualTemp == null && loc.resolve_source !== 'hko') {
-      const icaoKey = getMetarIcaoStation(loc.station);
-      const rawObs = icaoKey ? rawMetarMap.get(icaoKey) || [] : [];
-      const summary = aggregateMetarForLocalDate(rawObs, loc.tz, mkt.date);
-      // Require sufficient routine observations (>= 6) to avoid partial-day truncation near the 36h edge
-      if (summary && summary.count >= 6) {
-        actualTemp = cToUnit(isMin ? summary.minC : summary.maxC, loc.unit);
-        actualSource = 'noaa_metar_official';
-      }
-    }
-
-    // Priority 3: Official Polymarket settled winning bucket (authoritative settlement truth!)
-    if (actualTemp == null && event?.closed && Array.isArray(event.markets)) {
+    // Priority 1 (Authoritative Settlement Truth): Official Polymarket settled winning bucket
+    // MUST run BEFORE rolling 36h METAR so yesterday's afternoon peak / morning trough is NEVER truncated!
+    if (event?.closed && Array.isArray(event.markets)) {
       const candidates = event.markets.map((gm) => {
         const prices = parseJsonStringArray(gm.outcomePrices);
         return {
@@ -1105,7 +1089,45 @@ async function resolveEndedOpenMarkets(
       }
     }
 
-    // Priority 4 (Hong Kong): Official same-day recorded HKO reading if CLMMAXT/Polymarket not yet published
+    // Priority 1b: If Gamma event is unavailable or not yet refreshed, check unambiguous settled bucket in stored full_distribution
+    if (actualTemp == null && (event?.closed || mkt.hours_left === 0 || mkt.time_status === 'awaiting_settlement')) {
+      const settledLocal = extractSettledTempFromFullDistribution(mkt.full_distribution);
+      if (settledLocal != null) {
+        actualTemp = settledLocal;
+        actualSource = 'polymarket_settled_bucket';
+      }
+    }
+
+    // Priority 2 (Hong Kong): Official HKO daily actuals (CLMMAXT / CLMMINT)
+    if (actualTemp == null && loc.resolve_source === 'hko') {
+      if (isMin && hkoMinActuals === null) hkoMinActuals = await fetchHkoOfficialActuals(true);
+      if (!isMin && hkoMaxActuals === null) hkoMaxActuals = await fetchHkoOfficialActuals(false);
+      const hkoMap = isMin ? hkoMinActuals : hkoMaxActuals;
+      const hkoDaily = hkoMap?.get(mkt.date);
+      if (hkoDaily != null) {
+        actualTemp = hkoDaily;
+        actualSource = 'hko_official_daily';
+      }
+    }
+
+    // If we are only attempting to upgrade a provisional resolved record and no authoritative settlement arrived yet, keep existing value
+    if (isRecentProvisionalActual && actualTemp == null) {
+      continue;
+    }
+
+    // Priority 3 (Provisional only until Polymarket settles): Official NOAA routine METAR for airport stations
+    if (actualTemp == null && loc.resolve_source !== 'hko') {
+      const icaoKey = getMetarIcaoStation(loc.station);
+      const rawObs = icaoKey ? rawMetarMap.get(icaoKey) || [] : [];
+      const summary = aggregateMetarForLocalDate(rawObs, loc.tz, mkt.date);
+      // Require sufficient routine observations (>= 6) to avoid partial-day truncation near the 36h edge
+      if (summary && summary.count >= 6) {
+        actualTemp = cToUnit(isMin ? summary.minC : summary.maxC, loc.unit);
+        actualSource = 'noaa_metar_official';
+      }
+    }
+
+    // Priority 4 (Hong Kong provisional): Official same-day recorded HKO reading if CLMMAXT/Polymarket not yet published
     if (
       actualTemp == null &&
       loc.resolve_source === 'hko' &&
@@ -1148,15 +1170,41 @@ async function resolveEndedOpenMarkets(
       }
       if (mkt.forecast_mean != null && fs.existsSync(ACCURACY_CSV)) {
         const fMean = Number(mkt.forecast_mean);
-        const absErr = Math.abs(actualTemp - fMean);
-        const bias = actualTemp - fMean;
-        const mTypeStr = isMin ? 'کمینه' : 'بیشینه';
-        const existingCsv = fs.readFileSync(ACCURACY_CSV, 'utf-8');
-        const keyMarker = `${loc.name},${mkt.date},${mTypeStr},`;
-        const horizonVal = Number((mkt as Record<string, unknown>).horizon_days ?? 0);
-        if (!existingCsv.includes(keyMarker)) {
-          const line = `${loc.name},${mkt.date},${mTypeStr},${horizonVal},${fMean.toFixed(2)},${Number(mkt.sigma ?? 1.5).toFixed(3)},${actualTemp.toFixed(1)},${absErr.toFixed(2)},${bias.toFixed(2)},بدون سیگنال,,,\n`;
-          fs.appendFileSync(ACCURACY_CSV, line, 'utf-8');
+        const isZeroPlaceholder =
+          !Number.isFinite(fMean) ||
+          !Number.isFinite(actualTemp) ||
+          (fMean === 0 && actualTemp === 0) ||
+          (actualTemp === 0 && Math.abs(fMean) >= 6) ||
+          (fMean === 0 && Math.abs(actualTemp) >= 6);
+        if (!isZeroPlaceholder) {
+          const absErr = Math.abs(actualTemp - fMean);
+          const bias = actualTemp - fMean;
+          const mTypeStr = isMin ? 'کمینه' : 'بیشینه';
+          const rawCsv = fs.readFileSync(ACCURACY_CSV, 'utf-8');
+          const hasBom = rawCsv.startsWith('\uFEFF');
+          const body = hasBom ? rawCsv.slice(1) : rawCsv;
+          const lines = body.split(/\r?\n/);
+          const keyMarker = `${loc.name},${mkt.date},${mTypeStr},`;
+          const horizonVal = Number((mkt as Record<string, unknown>).horizon_days ?? 0);
+          const existingIdx = lines.findIndex((ln) => ln.startsWith(keyMarker));
+          if (existingIdx >= 0) {
+            const cols = parseCsvLine(lines[existingIdx]);
+            if (cols.length >= 9) {
+              cols[4] = cols[4] || fMean.toFixed(2);
+              cols[5] = cols[5] || Number(mkt.sigma ?? 1.5).toFixed(3);
+              const rowFMean = Number(cols[4]);
+              const rowAbsErr = Math.abs(actualTemp - rowFMean);
+              const rowBias = actualTemp - rowFMean;
+              cols[6] = actualTemp.toFixed(1);
+              cols[7] = rowAbsErr.toFixed(2);
+              cols[8] = rowBias.toFixed(2);
+              lines[existingIdx] = cols.join(',');
+              fs.writeFileSync(ACCURACY_CSV, (hasBom ? '\uFEFF' : '') + lines.join('\n'), 'utf-8');
+            }
+          } else {
+            const line = `${loc.name},${mkt.date},${mTypeStr},${horizonVal},${fMean.toFixed(2)},${Number(mkt.sigma ?? 1.5).toFixed(3)},${actualTemp.toFixed(1)},${absErr.toFixed(2)},${bias.toFixed(2)},بدون سیگنال,,,\n`;
+            fs.appendFileSync(ACCURACY_CSV, line, 'utf-8');
+          }
         }
       }
       fs.writeFileSync(filePath, JSON.stringify(mkt, null, 2), 'utf-8');
@@ -1439,6 +1487,10 @@ function refreshFrozenCalibrationEntries(calibration: CalibrationMap, now: Date)
     const f = Number(c[4]);
     const a = Number(c[6]);
     if (!slug || !date || !Number.isFinite(f) || !Number.isFinite(a)) continue;
+    // Skip legacy missing-data placeholder zero rows
+    if ((f === 0 && a === 0) || (a === 0 && Math.abs(f) >= 6) || (f === 0 && Math.abs(a) >= 6)) {
+      continue;
+    }
 
     // Skip archive-tainted records
     if (
@@ -1548,7 +1600,12 @@ function refreshFrozenCalibrationEntries(calibration: CalibrationMap, now: Date)
   return updated;
 }
 
-main().catch((err) => {
-  console.error('[weatherScan] Fatal error:', err);
-  process.exit(1);
-});
+const isDirectExecution = Boolean(
+  process.argv[1] && path.basename(process.argv[1]).startsWith('weatherScan.'),
+);
+if (isDirectExecution) {
+  main().catch((err) => {
+    console.error('[weatherScan] Fatal error:', err);
+    process.exit(1);
+  });
+}

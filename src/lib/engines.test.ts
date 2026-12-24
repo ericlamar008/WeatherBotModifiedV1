@@ -1645,7 +1645,7 @@ describe('Per-City Climate DNA, Seasonal Regime Reset & Signal Tiering', () => {
     );
     assert.equal(jeddahRes.promotedShadowModels.length, 0, 'AIFS must NOT promote without >=7 clean samples');
 
-    // 2. Los Angeles ignores inland-warm GFS/ICON and follows marine-layer ECMWF prior
+    // 2. Los Angeles ignores inland-warm GFS/ICON and unpromoted shadow AIFS, while blending active HRRR + ECMWF (falling back to ECMWF on D2)
     const laRes = computeCityDnaAdaptiveModel({
       citySlug: 'los-angeles',
       unit: 'F',
@@ -1653,7 +1653,18 @@ describe('Per-City Climate DNA, Seasonal Regime Reset & Signal Tiering', () => {
       modelMeansRaw: { ecmwf: 68.0, icon: 74.0, gfs: 75.0, aifs: 68.5, hrrr: 73.0 },
       cleanHistory: [],
     });
-    assert.ok(Math.abs((laRes.forecastMean ?? 0) - 68.0) < 0.05, 'LA prior must stay locked on ECMWF marine layer');
+    assert.equal('icon' in laRes.usedModels, false, 'LA must exclude inland-warm ICON');
+    assert.equal('gfs' in laRes.usedModels, false, 'LA must exclude inland-warm GFS');
+    assert.equal('aifs' in laRes.usedModels, false, 'LA must keep unpromoted AIFS in shadow');
+    assert.ok(laRes.weights.hrrr > 0 && laRes.weights.ecmwf > 0, 'LA MAX must blend active HRRR + ECMWF');
+    const laD2Res = computeCityDnaAdaptiveModel({
+      citySlug: 'los-angeles',
+      unit: 'F',
+      isMin: false,
+      modelMeansRaw: { ecmwf: 68.0, icon: 74.0, gfs: 75.0 },
+      cleanHistory: [],
+    });
+    assert.ok(Math.abs((laD2Res.forecastMean ?? 0) - 68.0) < 0.05, 'LA D2 without HRRR must fall back to ECMWF marine layer');
 
     // 3. Shadow model promotion (HRRR on Dallas after 8 clean days where HRRR beats ECMWF/ICON)
     const dallasHist = Array.from({ length: 8 }, (_, i) => ({

@@ -44,6 +44,8 @@ export interface CityClimateDna {
   minPrior: Record<string, number>;
   /** Maximum per-model shrunk bias correction magnitude (in city unit: °C or °F) */
   biasCap: number;
+  /** Optional override for MIN markets when winter inversions exceed MAX biasCap */
+  minBiasCap?: number;
   /** Shrinkage denominator k in n/(n+k): smaller = faster seasonal shift response */
   shrinkK: number;
   /** Minimum fraction of recent clean days sharing the same residual sign before debiasing */
@@ -192,12 +194,14 @@ export const CITY_CLIMATE_DNA: Record<string, CityClimateDna> = {
     climateLabelFa: 'لایه دریایی ساحل آرام (KLAX)',
     hemisphere: 'N',
     peakHourLocal: 13.5,
-    // Drop inland-warm GFS/ICON from KLAX active blend; track HRRR & AIFS in shadow
+    // Drop inland-warm GFS/ICON from KLAX active blend; promote HRRR (3km) active for D0/D1 (graceful fallback on D2)
+    // Exclude GEM from KLAX MIN due to catastrophic winter cold bias (~+12.9°F at KLAX); allow larger MIN marine-layer bias cap
     nwpModels: [M_ECMWF, M_GEM, M_HRRR, M_AIFS],
-    shadowModels: ['hrrr', 'aifs'],
-    maxPrior: { ecmwf: 0.8, gem: 0.2 },
-    minPrior: { ecmwf: 0.7, gem: 0.3 },
+    shadowModels: ['aifs'],
+    maxPrior: { hrrr: 0.45, ecmwf: 0.35, gem: 0.2 },
+    minPrior: { hrrr: 0.65, ecmwf: 0.35 },
     biasCap: 2.2,
+    minBiasCap: 4.5,
     shrinkK: 6,
     sameSignMin: 0.58,
     microclimateVolatile: true,
@@ -211,7 +215,8 @@ export const CITY_CLIMATE_DNA: Record<string, CityClimateDna> = {
     nwpModels: [M_ECMWF, M_GFS, M_GEM, M_HRRR, M_AIFS],
     shadowModels: ['hrrr', 'aifs'],
     maxPrior: { ecmwf: 0.45, gfs: 0.3, gem: 0.25 },
-    minPrior: { ecmwf: 0.5, gfs: 0.25, gem: 0.25 },
+    // Reduce GEM weight on MIN while retaining cold-pool signal; balance GFS/ECMWF
+    minPrior: { ecmwf: 0.4, gfs: 0.5, gem: 0.1 },
     biasCap: 2.0,
     shrinkK: 7,
     sameSignMin: 0.58,
@@ -679,19 +684,28 @@ export function computeCityDnaAdaptiveModel(params: {
     };
   }
 
-  // Median-anchored outlier pruning when >= 3 active models exist
+  // Order-independent median-anchored outlier pruning when >= 3 active models exist:
+  // iteratively prune the model farthest from the group median (never drop below 2 models).
   const usedModels: Record<string, number> = { ...candidates };
   if (candKeys.length >= 3) {
     const outlierThresh = isF ? 2.7 : 1.5;
-    for (const k of candKeys) {
-      const others = candKeys
-        .filter((o) => o !== k)
-        .map((o) => candidates[o])
-        .sort((a, b) => a - b);
-      const mid = Math.floor(others.length / 2);
-      const medOther = others.length % 2 === 1 ? others[mid] : 0.5 * (others[mid - 1] + others[mid]);
-      if (Math.abs(candidates[k] - medOther) > outlierThresh && Object.keys(usedModels).length > 2) {
-        delete usedModels[k];
+    while (Object.keys(usedModels).length > 2) {
+      const vals = Object.values(usedModels).sort((a, b) => a - b);
+      const mid = Math.floor(vals.length / 2);
+      const groupMed = vals.length % 2 === 1 ? vals[mid] : 0.5 * (vals[mid - 1] + vals[mid]);
+      let worstKey: string | null = null;
+      let worstDist = -1;
+      for (const [k, v] of Object.entries(usedModels)) {
+        const dist = Math.abs(v - groupMed);
+        if (dist > worstDist) {
+          worstDist = dist;
+          worstKey = k;
+        }
+      }
+      if (worstKey && worstDist > outlierThresh) {
+        delete usedModels[worstKey];
+      } else {
+        break;
       }
     }
   }
@@ -747,9 +761,10 @@ export function computeCityDnaAdaptiveModel(params: {
         mp.filter((x) => (rawBias >= 0 ? x.actual - Number(x.modelsRaw[mk]) > 0 : x.actual - Number(x.modelsRaw[mk]) < 0))
           .length / mp.length;
 
+      const effectiveBiasCap = isMin && dna.minBiasCap != null ? dna.minBiasCap : dna.biasCap;
       const shrunk = rawBias * (mp.length / (mp.length + dna.shrinkK));
       if (sameSignFrac >= dna.sameSignMin && Math.abs(shrunk) >= deadband) {
-        shrunkBias = Number(Math.max(-dna.biasCap, Math.min(dna.biasCap, shrunk)).toFixed(3));
+        shrunkBias = Number(Math.max(-effectiveBiasCap, Math.min(effectiveBiasCap, shrunk)).toFixed(3));
       }
 
       let mseNum = 0;

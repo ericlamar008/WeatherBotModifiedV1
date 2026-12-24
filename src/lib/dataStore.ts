@@ -29,6 +29,12 @@ import {
   type MarketRecord,
 } from './calibrationEngine';
 import {
+  formatSignedPct,
+  formatSignedUsd,
+  groupDailyClosedLocks,
+  type DailyMarketSectionSummary,
+} from './dailyReportGrouping';
+import {
   buildPolymarketUrl,
   formatIranDate,
   formatIranTimeRange,
@@ -1036,14 +1042,6 @@ export class WeatherDataStore {
       return lines.join('\n');
     }
 
-    const byCity = new Map<string, LockRecord[]>();
-    for (const l of locksToday) {
-      const k = `${l.city}|${l.date}|${l.market_type === 'min' ? 'min' : 'max'}`;
-      const arr = byCity.get(k);
-      if (arr) arr.push(l);
-      else byCity.set(k, [l]);
-    }
-
     const reasonMap: Record<string, string> = {
       closed_resolved: 'تسویه نهایی بازار',
       closed_auto_tp: 'سیو سود خودکار (TP)',
@@ -1054,65 +1052,89 @@ export class WeatherDataStore {
       closed_manual: 'خروج دستی',
     };
 
-    const pcts: number[] = [];
-    let winCount = 0;
-    let lossCount = 0;
-    let flatCount = 0;
-    const cityBlocks: string[] = [];
+    const groupedDay = groupDailyClosedLocks(locksToday);
 
-    for (const key of [...byCity.keys()].sort()) {
-      const group = byCity.get(key)!;
-      const [city, date, mtypeRaw] = key.split('|');
-      const isMin = mtypeRaw === 'min';
-      const name = getCityName(city);
-      const link = buildPolymarketUrl(city, date, isMin);
-      const kindTag = isMin ? ' ❄️ کمینه' : '';
-      const lines = [`<a href="${link}">${name}</a>${kindTag} — ${date}`];
+    const formatSection = (section: DailyMarketSectionSummary): string | null => {
+      if (section.tradeCount === 0) return null;
+      const isMin = section.marketType === 'min';
+      const secIcon = isMin ? '❄️' : '🔥';
+      const secTitle = isMin ? 'بازار کمینه (MIN)' : 'بازار بیشینه (MAX)';
+      const secResult =
+        section.totalPnlUsd != null
+          ? `${formatSignedUsd(section.totalPnlUsd)} (${formatSignedPct(section.combinedPct)})`
+          : formatSignedPct(section.combinedPct);
+      const secRecordParts = [`${section.winCount} برد`, `${section.lossCount} باخت`];
+      if (section.flatCount > 0) secRecordParts.push(`${section.flatCount} سر‌به‌سر`);
 
-      for (const l of group) {
-        const { entryCents, exitCents, pct, pctInt } = calcCentConsistentPct(l.entry_price, l.exit_price);
-        if (pct != null) {
-          pcts.push(pct);
-          if (pct > 0) winCount++;
-          else if (pct < 0) lossCount++;
-          else flatCount++;
-        }
-        const mkt = this.getMarketByKey(city, date, isMin ? 'min' : 'max');
+      const sectionLines: string[] = [
+        `${secIcon} <b>${secTitle}</b> — جمع: <b>${secResult}</b> (${section.groupCount} بازار | ${section.tradeCount} معامله | ${secRecordParts.join(' • ')})`,
+      ];
+
+      for (const group of section.groups) {
+        const link = buildPolymarketUrl(group.city, group.date, isMin);
+        const mkt = this.getMarketByKey(group.city, group.date, section.marketType);
         const unitSym = mkt?.unit || '';
-        const label = this.findBucketLabel(mkt, l.market_id);
-        const reason =
-          l.latched_exit_reason === 'PROFIT_RATCHET'
-            ? 'قفل سود پلکانی (Profit Ratchet)'
-            : reasonMap[l.status] || 'خروج دستی';
-        const entryStr = entryCents != null ? `${entryCents}¢` : '-';
-        const exitStr = exitCents != null ? `${exitCents}¢` : '-';
-        const pctStr = pctInt != null ? `${pctInt >= 0 ? '+' : ''}${pctInt}%` : '-';
-        const color = (pct ?? 0) > 0 ? '🟢' : (pct ?? 0) < 0 ? '🔴' : '⚪';
-        const sideTag = l.side === 'NO' ? ' [NO]' : '';
+        const groupResult =
+          group.totalPnlUsd != null
+            ? `${formatSignedUsd(group.totalPnlUsd)} (${formatSignedPct(group.combinedPct)})`
+            : formatSignedPct(group.combinedPct);
+        const groupEmoji = (group.totalPnlUsd ?? group.combinedPct) > 0 ? '🟢' : (group.totalPnlUsd ?? group.combinedPct) < 0 ? '🔴' : '⚪';
+        const groupCountNote = group.tradeCount > 1 ? ` [${group.tradeCount} پوزیشن]` : '';
+        const resultLabel = group.hasWeightedRoi ? 'برآیند نهایی' : group.tradeCount > 1 ? 'میانگین برآیند' : 'برآیند';
 
-        lines.push(` ${color} ${label}${sideTag}: ${entryStr} → ${exitStr} (${pctStr})`);
-        const actualTemp = l.actual_temp ?? mkt?.actual_temp;
-        if (mkt?.forecast_mean != null || actualTemp != null) {
-          const tempParts: string[] = [];
-          if (mkt?.forecast_mean != null) tempParts.push(`مدل: ${Number(mkt.forecast_mean).toFixed(1)}${unitSym}`);
-          if (actualTemp != null) tempParts.push(`واقعی: ${Number(actualTemp).toFixed(1)}${unitSym}`);
-          lines.push(`    🌡 ${tempParts.join(' | ')}`);
+        sectionLines.push('');
+        sectionLines.push(
+          `<a href="${link}">${group.cityName}</a> — ${group.date}${groupCountNote} | ${groupEmoji} ${resultLabel}: <b>${groupResult}</b>`,
+        );
+
+        for (const pos of group.positions) {
+          const l = pos.lock;
+          const label = this.findBucketLabel(mkt, l.market_id);
+          const reason =
+            l.latched_exit_reason === 'PROFIT_RATCHET'
+              ? 'قفل سود پلکانی (Profit Ratchet)'
+              : reasonMap[l.status] || 'خروج دستی';
+          const entryStr = pos.entryCents != null ? `${pos.entryCents}¢` : '-';
+          const exitStr = pos.exitCents != null ? `${pos.exitCents}¢` : '-';
+          const pctStr = pos.pctInt != null ? `${pos.pctInt >= 0 ? '+' : ''}${pos.pctInt}%` : '-';
+          const usdSuffix = pos.pnlUsd != null ? ` | ${formatSignedUsd(pos.pnlUsd)}` : '';
+          const color = (pos.pct ?? 0) > 0 ? '🟢' : (pos.pct ?? 0) < 0 ? '🔴' : '⚪';
+          const sideTag = l.side === 'NO' ? ' [NO]' : '';
+
+          sectionLines.push(` ${color} ${label}${sideTag}: ${entryStr} → ${exitStr} (${pctStr}${usdSuffix})`);
+          const actualTemp = l.actual_temp ?? mkt?.actual_temp;
+          if (mkt?.forecast_mean != null || actualTemp != null) {
+            const tempParts: string[] = [];
+            if (mkt?.forecast_mean != null) tempParts.push(`مدل: ${Number(mkt.forecast_mean).toFixed(1)}${unitSym}`);
+            if (actualTemp != null) tempParts.push(`واقعی: ${Number(actualTemp).toFixed(1)}${unitSym}`);
+            sectionLines.push(`    🌡 ${tempParts.join(' | ')}`);
+          }
+          sectionLines.push(`    ⏱ ${formatIranTimeRange(l.locked_at, l.closed_at)} (${reason})`);
         }
-        lines.push(`    ⏱ ${formatIranTimeRange(l.locked_at, l.closed_at)} (${reason})`);
       }
-      cityBlocks.push(lines.join('\n'));
-    }
 
-    const avgPct = pcts.length > 0 ? pcts.reduce((a, b) => a + b, 0) / pcts.length : 0;
-    const sign = avgPct > 0 ? '🟢' : avgPct < 0 ? '🔴' : '⚪';
-    const recordParts = [`${winCount} برد`, `${lossCount} باخت`];
-    if (flatCount > 0) recordParts.push(`${flatCount} سر‌به‌سر`);
+      return sectionLines.join('\n');
+    };
+
+    const sectionBlocks = [formatSection(groupedDay.max), formatSection(groupedDay.min)].filter(
+      (b): b is string => b != null,
+    );
+
+    const overallVal = groupedDay.totalPnlUsd ?? groupedDay.combinedPct;
+    const sign = overallVal > 0 ? '🟢' : overallVal < 0 ? '🔴' : '⚪';
+    const overallLabel = groupedDay.totalPnlUsd != null ? 'برآیند کل' : 'میانگین برآیند';
+    const overallResult =
+      groupedDay.totalPnlUsd != null
+        ? `${formatSignedUsd(groupedDay.totalPnlUsd)} (${formatSignedPct(groupedDay.combinedPct)})`
+        : formatSignedPct(groupedDay.combinedPct);
+    const recordParts = [`${groupedDay.winCount} برد`, `${groupedDay.lossCount} باخت`];
+    if (groupedDay.flatCount > 0) recordParts.push(`${groupedDay.flatCount} سر‌به‌سر`);
     const openFooter =
       openLocks.length > 0 ? `\n\n🔓 پوزیشن‌های باز فعلی: <b>${openLocks.length}</b> مورد` : '';
     const header =
       `📅 <b>گزارش روزانه — ${reportDate}</b> (به وقت ایران)\n\n` +
-      `${sign} میانگین برآیند: <b>${avgPct >= 0 ? '+' : ''}${avgPct.toFixed(1)}%</b> (${locksToday.length} معامله | ${recordParts.join(' • ')})`;
-    return `${header}\n\n${cityBlocks.join('\n\n')}${openFooter}`;
+      `${sign} ${overallLabel}: <b>${overallResult}</b> (${groupedDay.groupCount} بازار | ${groupedDay.tradeCount} معامله | ${recordParts.join(' • ')})`;
+    return `${header}\n\n${sectionBlocks.join('\n\n──────────\n\n')}${openFooter}`;
   }
 }
 

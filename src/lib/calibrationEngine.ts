@@ -2,6 +2,7 @@ import {
   DEFAULT_BELIEF_MODEL_WEIGHT,
   computeEffectiveEntryPrice,
   computeIntradayMetarNowcast,
+  extractSettledTempFromFullDistribution,
   getLocalDateAndHour,
   lookupInterpolatedHourlyTemp,
 } from './intradayNowcast';
@@ -317,6 +318,46 @@ export function buildCityFormProfiles(
 ): Map<string, CityFormProfile> {
   const accRecords: AccuracyRecord[] = [];
   const seenKeys = new Set<string>();
+  const marketByKey = new Map<string, MarketRecord>();
+
+  for (const m of allMarkets) {
+    const mtype: 'max' | 'min' = m.market_type === 'min' ? 'min' : 'max';
+    marketByKey.set(`${m.city}|${m.date}|${mtype}`, m);
+  }
+
+  const resolveAuthoritativeActual = (m: MarketRecord | undefined, fallbackActual: number): { actual: number; source: string | null } => {
+    if (!m) return { actual: fallbackActual, source: null };
+    const isResolvedLike = Boolean(
+      (m.status && RESOLVED_LIKE_STATUSES.has(m.status)) ||
+        m.hours_left === 0 ||
+        m.time_status === 'awaiting_settlement',
+    );
+    if (isResolvedLike) {
+      const settledFromDist = extractSettledTempFromFullDistribution(m.full_distribution);
+      if (settledFromDist != null) {
+        return { actual: settledFromDist, source: 'polymarket_settled_bucket' };
+      }
+    }
+    const src = String(m.resolution_actual_source || '').trim().toLowerCase();
+    if (
+      m.actual_temp != null &&
+      Number.isFinite(Number(m.actual_temp)) &&
+      (src === 'polymarket_settled_bucket' || src === 'hko_official_daily')
+    ) {
+      return { actual: Number(m.actual_temp), source: src };
+    }
+    return { actual: fallbackActual, source: m.resolution_actual_source ?? null };
+  };
+
+  const isProvisionalResolution = (dateStr: string, source: string | null | undefined): boolean => {
+    if (dateStr < '2026-11-28') return false;
+    const s = String(source || '').trim().toLowerCase();
+    return (
+      s === 'noaa_metar_official' ||
+      s === 'hko_official_recorded' ||
+      s === 'open_meteo_archive_fallback'
+    );
+  };
 
   for (const cols of accuracyCsvRows) {
     if (cols.length >= 9 && cols[4] !== '' && cols[6] !== '') {
@@ -324,10 +365,39 @@ export function buildCityFormProfiles(
       const slug = getCitySlugFromName(cityName);
       const mtype: 'max' | 'min' = cols[2].trim() === 'کمینه' ? 'min' : 'max';
       const fVal = Number(cols[4]);
-      const aVal = Number(cols[6]);
-      if (Number.isNaN(fVal) || Number.isNaN(aVal)) continue;
-      const absErr = cols[7] !== '' && !Number.isNaN(Number(cols[7])) ? Number(cols[7]) : Math.abs(fVal - aVal);
+      const rawAVal = Number(cols[6]);
+      if (Number.isNaN(fVal) || Number.isNaN(rawAVal)) continue;
+      // Skip legacy missing-data placeholder rows (e.g. 0.00 / 0.0, 9.1 / 0.0, or 0.0 / 8.0)
+      if (
+        (fVal === 0 && rawAVal === 0) ||
+        (rawAVal === 0 && Math.abs(fVal) >= 6) ||
+        (fVal === 0 && Math.abs(rawAVal) >= 6)
+      ) {
+        continue;
+      }
       const dateStr = cols[1].trim();
+      const key = `${slug}|${dateStr}|${mtype}`;
+      const mkt = marketByKey.get(key);
+      const resolved = resolveAuthoritativeActual(mkt, rawAVal);
+      const aVal = resolved.actual;
+
+      // Never allow provisional (unsettled METAR/HKO-recorded) or archive-tainted records to distort displayed city accuracy stats
+      if (
+        isProvisionalResolution(dateStr, resolved.source) ||
+        isArchiveTaintedRecord({
+          city: slug,
+          date: dateStr,
+          isMin: mtype === 'min',
+          actual_temp: aVal,
+          observed_intraday_temp: mkt?.observed_intraday_temp ?? null,
+          resolution_actual_source: resolved.source,
+        })
+      ) {
+        seenKeys.add(key);
+        continue;
+      }
+
+      const absErr = Math.abs(fVal - aVal);
       accRecords.push({
         city: slug,
         city_name: getCityName(slug, cityName),
@@ -338,15 +408,13 @@ export function buildCityFormProfiles(
         abs_error: absErr,
         signed_bias: aVal - fVal,
       });
-      seenKeys.add(`${slug}|${dateStr}|${mtype}`);
+      seenKeys.add(key);
     }
   }
 
-  const marketByKey = new Map<string, MarketRecord>();
   for (const m of allMarkets) {
     const mtype: 'max' | 'min' = m.market_type === 'min' ? 'min' : 'max';
     const key = `${m.city}|${m.date}|${mtype}`;
-    marketByKey.set(key, m);
     if (
       m.status &&
       RESOLVED_LIKE_STATUSES.has(m.status) &&
@@ -355,7 +423,27 @@ export function buildCityFormProfiles(
       !seenKeys.has(key)
     ) {
       const fVal = Number(m.forecast_mean);
-      const aVal = Number(m.actual_temp);
+      const resolved = resolveAuthoritativeActual(m, Number(m.actual_temp));
+      const aVal = resolved.actual;
+      if (
+        !Number.isFinite(fVal) ||
+        !Number.isFinite(aVal) ||
+        (fVal === 0 && aVal === 0) ||
+        (aVal === 0 && Math.abs(fVal) >= 6) ||
+        (fVal === 0 && Math.abs(aVal) >= 6) ||
+        isProvisionalResolution(m.date, resolved.source) ||
+        isArchiveTaintedRecord({
+          city: m.city,
+          date: m.date,
+          isMin: mtype === 'min',
+          actual_temp: aVal,
+          observed_intraday_temp: m.observed_intraday_temp ?? null,
+          resolution_actual_source: resolved.source,
+        })
+      ) {
+        seenKeys.add(key);
+        continue;
+      }
       accRecords.push({
         city: m.city,
         city_name: getCityName(m.city, m.city_name),

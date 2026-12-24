@@ -748,6 +748,40 @@ export function extractPolymarketSettledTemp(buckets: SettledBucketCandidate[]):
 }
 
 /**
+ * Extracts the unambiguous official Polymarket settled temperature from a market's stored
+ * `full_distribution` array (strictly requires exactly ONE bucket with yes_price >= 0.99).
+ * Returns null if no clear winner exists or multiple buckets are >= 0.99 (ambiguous).
+ */
+export function extractSettledTempFromFullDistribution(
+  fullDistribution: Array<{
+    range?: [number, number] | null;
+    yes_price?: number | null;
+    market_prob?: number | null;
+    price?: number | null;
+  }> | null | undefined,
+): number | null {
+  if (!Array.isArray(fullDistribution) || fullDistribution.length === 0) return null;
+  const candidates: SettledBucketCandidate[] = [];
+  let winnerCount = 0;
+
+  for (const b of fullDistribution) {
+    const rawPrice = b.yes_price ?? b.market_prob ?? b.price;
+    const yesPrice = rawPrice != null ? Number(rawPrice) : null;
+    const rng =
+      Array.isArray(b.range) && b.range.length >= 2 && Number.isFinite(Number(b.range[0])) && Number.isFinite(Number(b.range[1]))
+        ? ([Number(b.range[0]), Number(b.range[1])] as [number, number])
+        : null;
+    if (rng && yesPrice != null && Number.isFinite(yesPrice) && yesPrice >= 0.99) {
+      winnerCount++;
+    }
+    candidates.push({ range: rng, yesPrice });
+  }
+
+  if (winnerCount !== 1) return null;
+  return extractPolymarketSettledTemp(candidates);
+}
+
+/**
  * Polymarket official rounding rule: round to nearest whole degree, with exact .5 rounded UP
  * toward +Infinity (e.g. 16.5 -> 17, -8.5 -> -8).
  */

@@ -11,6 +11,12 @@ import {
   type MarketRecord,
 } from './calibrationEngine';
 import type { LockRecord, WeatherDataStore } from './dataStore';
+import {
+  formatSignedPct,
+  formatSignedUsd,
+  groupDailyClosedLocks,
+  type DailyMarketGroup,
+} from './dailyReportGrouping';
 import type { SignalHealthAssessment } from './signalQualityEngine';
 import { getCityClimateDna } from './cityClimateDna';
 import { buildStrategyLabSummary } from './strategyPlaybookEngine';
@@ -402,45 +408,73 @@ function bucketTableHtml(
 function submodelBarHtml(m: MarketRecord): string {
   const modelsRaw = m.model_means_raw || {};
   const prof = m.city_form || null;
-  const unitSym = m.unit || '';
+  const rawUnit = String(m.unit || '').replace('°', '');
+  const unitSym = rawUnit ? `°${rawUnit}` : '';
+  const isF = rawUnit === 'F';
   const modelSpread = m.model_spread;
   const obsTemp = m.observed_intraday_temp;
   const dna = getCityClimateDna(m.city);
   const tiering = m.signal_tiering || null;
   if (Object.keys(modelsRaw).length === 0 && !prof && obsTemp == null && !tiering?.badgeLabel) return '';
 
-  const chips: string[] = [];
   const bestM = prof?.best_submodel || null;
   const worstM = prof?.worst_submodel || null;
   const weights = (m.dna_weights && Object.keys(m.dna_weights).length > 0 ? m.dna_weights : prof?.submodel_weights) || {};
   const shadowSet = new Set(dna.shadowModels);
 
-  chips.push(
-    `<span class="sm-chip" style="background:#f8fafc;color:#334155;border-color:#cbd5e1;font-weight:600;direction:rtl" title="پروفایل اقلیمی اختصاصی ایستگاه و ساعت اوج روزانه ~${dna.peakHourLocal}:00">🧬 ${escapeHtml(dna.climateLabelFa)}</span>`,
-  );
+  // Order models: active weighted models descending first, then remaining active, then shadow-only
+  const modelEntries = Object.entries(modelsRaw)
+    .filter(([, v]) => v != null && Number.isFinite(Number(v)))
+    .map(([name, val]) => {
+      const w = name in weights ? Number(weights[name]) : 0;
+      const isActive = w > 0.005;
+      const isShadowOnly = shadowSet.has(name) && !isActive;
+      return { name, val: Number(val), w, isActive, isShadowOnly };
+    })
+    .sort((a, b) => {
+      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+      if (a.isActive && b.isActive && Math.abs(b.w - a.w) > 0.001) return b.w - a.w;
+      if (a.isShadowOnly !== b.isShadowOnly) return a.isShadowOnly ? 1 : -1;
+      return a.name.localeCompare(b.name);
+    });
 
-  for (const [mname, mval] of Object.entries(modelsRaw)) {
-    if (mval == null) continue;
+  const modelChips = modelEntries.map((entry) => {
     let cls = 'sm-chip';
-    if (bestM === mname) cls += ' sm-best';
-    else if (worstM === mname && bestM !== mname) cls += ' sm-worst';
-    const hasActiveW = mname in weights && Number(weights[mname]) > 0.005;
-    const isShadowOnly = shadowSet.has(mname) && !hasActiveW;
-    const wPct = hasActiveW
-      ? ` (${Math.round(weights[mname] * 100)}%)`
-      : isShadowOnly
-        ? ' (سایه)'
+    let tip = entry.isActive
+      ? `سهم در پیش‌بینی ربات: ${Math.round(entry.w * 100)}٪`
+      : entry.isShadowOnly
+        ? 'مدل سایه (فعلاً در میانگین ربات لحاظ نمی‌شود و فقط رصد می‌شود)'
+        : 'فعلاً وزن فعال ندارد';
+    if (bestM === entry.name) {
+      cls += ' sm-best';
+      tip = `دقیق‌ترین مدل اخیر • ${tip}`;
+    } else if (worstM === entry.name && bestM !== entry.name) {
+      cls += ' sm-worst';
+      tip = `ضعیف‌ترین مدل اخیر • ${tip}`;
+    } else if (entry.isShadowOnly) {
+      cls += ' sm-shadow';
+    }
+    const weightTag = entry.isActive
+      ? `<span class="sm-w">${Math.round(entry.w * 100)}%</span>`
+      : entry.isShadowOnly
+        ? `<span class="sm-w sm-w-shadow">سایه</span>`
         : '';
-    const extraStyle = isShadowOnly ? ' style="opacity:0.78;border-style:dashed"' : '';
-    chips.push(
-      `<span class="${cls}"${extraStyle}>${escapeHtml(mname.toUpperCase())}: ${Number(mval).toFixed(1)}${escapeHtml(unitSym)}${wPct}</span>`,
-    );
-  }
+    return `<span class="${cls}" title="${escapeHtml(tip)}"><b>${escapeHtml(entry.name.toUpperCase())}</b> ${entry.val.toFixed(1)}${escapeHtml(unitSym)}${weightTag}</span>`;
+  });
+
+  // Compact consensus/spread indicator in plain Persian
+  const metaParts: string[] = [];
   if (modelSpread != null && Number(modelSpread) > 0) {
-    chips.push(
-      `<span class="sm-chip" style="border-color:#9333ea55;color:var(--purple)">پراکندگی مدل‌ها: ±${Number(modelSpread).toFixed(2)}${escapeHtml(unitSym)}</span>`,
+    const sp = Number(modelSpread);
+    const highDisagree = sp >= (isF ? 2.2 : 1.2);
+    const moderate = sp >= (isF ? 1.2 : 0.7);
+    const spLabel = highDisagree ? 'اختلاف بالا' : moderate ? 'اختلاف متوسط' : 'هماهنگ';
+    const spCls = highDisagree ? 'sm-meta sm-meta-warn' : moderate ? 'sm-meta' : 'sm-meta sm-meta-ok';
+    metaParts.push(
+      `<span class="${spCls}" title="پراکندگی (اختلاف) بین پیش‌بینی مدل‌های فعال هواشناسی">پراکندگی: <b class="ltr-inline">±${sp.toFixed(1)}${escapeHtml(unitSym)}</b> (${spLabel})</span>`,
     );
   }
+
   const locCfg = LOCATIONS[m.city];
   const isProxyObs = Boolean(
     m.observed_intraday_source === 'proxy_metar' ||
@@ -448,58 +482,101 @@ function submodelBarHtml(m: MarketRecord): string {
   );
   const obsDateOk = !m.observed_intraday_date || m.observed_intraday_date === m.date;
   if (obsTemp != null && !isProxyObs && obsDateOk) {
-    const srcTag = m.observed_intraday_source === 'hko_official' ? 'HKO' : 'METAR';
-    chips.push(
-      `<span class="sm-chip" style="background:var(--amber-bg);color:var(--amber);border-color:#b4530955;font-weight:700">🌡️ دمای ثبت‌شده امروز (${srcTag}): ${Number(obsTemp).toFixed(1)}${escapeHtml(unitSym)}</span>`,
+    const srcTag = m.observed_intraday_source === 'hko_official' ? 'رسمی HKO' : 'ایستگاه METAR';
+    metaParts.push(
+      `<span class="sm-meta sm-meta-obs" title="دمای واقعی ثبت‌شده تا این لحظه در ${escapeHtml(srcTag)}">دمای فعلی ثبت‌شده: <b class="ltr-inline">${Number(obsTemp).toFixed(1)}${escapeHtml(unitSym)}</b></span>`,
     );
   }
-  if (m.intraday_nowcast_reason) {
-    chips.push(
-      `<span class="sm-chip" style="background:var(--blue-bg);color:var(--blue);border-color:#2563eb44;font-weight:600;direction:rtl">📡 اکنون‌نمایی زنده: ${escapeHtml(m.intraday_nowcast_reason)}</span>`,
-    );
-  }
+
+  // Secondary concise status chips (only when active — avoids bloated noise)
+  const alertChips: string[] = [];
   if (tiering?.badgeLabel) {
     const isGolden = tiering.tier === 'GOLDEN';
-    const badgeBg = isGolden ? '#fef9c3' : '#eef2ff';
-    const badgeColor = isGolden ? '#854d0e' : '#3730a3';
-    const badgeBorder = isGolden ? '#eab30888' : '#6366f166';
+    const tCls = isGolden ? 'sm-tag sm-tag-gold' : 'sm-tag sm-tag-indigo';
     const badgeTitle = tiering.twoBucketSuggestion
       ? tiering.twoBucketSuggestion.reason
       : tiering.goldenReasons.join(' • ');
-    chips.push(
-      `<span class="sm-chip" style="background:${badgeBg};color:${badgeColor};border-color:${badgeBorder};font-weight:700;direction:rtl" title="${escapeHtml(badgeTitle)}">${escapeHtml(tiering.badgeLabel)}</span>`,
+    alertChips.push(
+      `<span class="${tCls}" title="${escapeHtml(badgeTitle)}">${escapeHtml(tiering.badgeLabel)}</span>`,
     );
   }
   if (tiering?.highCertaintyTwoBucket && tiering.tier !== 'TWO_BUCKET') {
     const hc = tiering.highCertaintyTwoBucket;
-    chips.push(
-      `<span class="sm-chip" style="background:#f0fdfa;color:#0f766e;border-color:#0d948866;font-weight:700;direction:rtl" title="${escapeHtml(hc.reason)}">🛡️ زوج ۲-باکتی مطمئن: ${escapeHtml(hc.primaryLabel)} + ${escapeHtml(hc.secondaryLabel)} (شانس ${hc.combinedModelProbPct}٪ · جمع ${hc.combinedAskCents}¢)</span>`,
+    alertChips.push(
+      `<span class="sm-tag sm-tag-teal" title="${escapeHtml(hc.reason)}">پوشش مطمئن ۲ باکت: <b class="ltr-inline">${escapeHtml(hc.primaryLabel)} + ${escapeHtml(hc.secondaryLabel)}</b> (شانس ${hc.combinedModelProbPct}٪ · هزینه <span class="ltr-inline">${hc.combinedAskCents}¢</span>)</span>`,
+    );
+  }
+  if (m.intraday_nowcast_reason) {
+    alertChips.push(
+      `<span class="sm-tag sm-tag-blue" title="${escapeHtml(m.intraday_nowcast_reason)}">به‌روزرسانی زنده: اعمال شد</span>`,
     );
   }
   if (tiering?.marketDivergenceWarning) {
-    chips.push(
-      `<span class="sm-chip" style="background:#fff7ed;color:#c2410c;border-color:#ea580c66;font-weight:700;direction:rtl">⚠️ ${escapeHtml(tiering.marketDivergenceWarning)}</span>`,
+    const gapTxt =
+      tiering.marketDivergenceGap != null
+        ? ` <b class="ltr-inline">(${tiering.marketDivergenceGap > 0 ? '+' : ''}${tiering.marketDivergenceGap.toFixed(1)}${escapeHtml(unitSym)})</b>`
+        : '';
+    alertChips.push(
+      `<span class="sm-tag sm-tag-orange" title="${escapeHtml(tiering.marketDivergenceWarning)}">اختلاف زیاد با بازار${gapTxt}</span>`,
     );
   }
   if (m.diurnal_warning) {
-    chips.push(
-      `<span class="sm-chip" style="background:var(--red-bg);color:var(--red);border-color:#dc262655;font-weight:700;direction:rtl">⚠️ ${escapeHtml(m.diurnal_warning)}</span>`,
+    alertChips.push(
+      `<span class="sm-tag sm-tag-red" title="${escapeHtml(m.diurnal_warning)}">هشدار تغییر دما</span>`,
     );
   }
-  const leftHtml = chips.length > 0 ? `<div><b style="color:var(--text)">زیرمدل‌های هواشناسی:</b> ${chips.join('')}</div>` : '';
-  const gateText = m.dna_reason
-    ? prof?.gate_reason
-      ? `${m.dna_reason} | ${prof.gate_reason}`
-      : m.dna_reason
-    : prof?.gate_reason || '';
-  const rightHtml = gateText ? `<div>💡 <b style="color:var(--text)">وضعیت مدل:</b> ${escapeHtml(gateText)}</div>` : '';
-  return `<div class="submodel-bar">${leftHtml}${rightHtml}</div>`;
+
+  // Technical diagnostics folded neatly behind one compact toggle (zero data removed)
+  const detailLines: string[] = [];
+  const peakH = Math.floor(dna.peakHourLocal);
+  const peakM = Math.round((dna.peakHourLocal - peakH) * 60);
+  const peakTimeStr = `${String(peakH).padStart(2, '0')}:${String(peakM).padStart(2, '0')}`;
+  detailLines.push(
+    `<div class="sm-detail-row"><span class="sm-detail-k">پروفایل اقلیمی:</span><span>${escapeHtml(dna.climateLabelFa)} — اوج معمول دما حدود ساعت <span class="ltr-inline">${peakTimeStr}</span> محلی</span></div>`,
+  );
+  if (m.dna_reason) {
+    detailLines.push(`<div class="sm-detail-row"><span class="sm-detail-k">ترکیب فعال مدل‌ها:</span><span>${escapeHtml(m.dna_reason)}</span></div>`);
+  }
+  if (prof?.gate_reason) {
+    detailLines.push(`<div class="sm-detail-row"><span class="sm-detail-k">وضعیت کالیبراسیون:</span><span>${escapeHtml(prof.gate_reason)}</span></div>`);
+  }
+  if (m.intraday_nowcast_reason) {
+    detailLines.push(`<div class="sm-detail-row"><span class="sm-detail-k">اکنون‌نمایی زنده:</span><span>${escapeHtml(m.intraday_nowcast_reason)}</span></div>`);
+  }
+  if (tiering?.marketDivergenceWarning) {
+    detailLines.push(`<div class="sm-detail-row"><span class="sm-detail-k">توضیح اختلاف بازار:</span><span>${escapeHtml(tiering.marketDivergenceWarning)}</span></div>`);
+  }
+  if (m.diurnal_warning) {
+    detailLines.push(`<div class="sm-detail-row"><span class="sm-detail-k">هشدار الگوی روزانه:</span><span>${escapeHtml(m.diurnal_warning)}</span></div>`);
+  }
+  if (bestM || worstM) {
+    const bwParts: string[] = [];
+    if (bestM) bwParts.push(`دقیق‌ترین: <b class="ltr-inline">${escapeHtml(bestM.toUpperCase())}</b>`);
+    if (worstM && worstM !== bestM) bwParts.push(`ضعیف‌ترین: <b class="ltr-inline">${escapeHtml(worstM.toUpperCase())}</b>`);
+    detailLines.push(`<div class="sm-detail-row"><span class="sm-detail-k">عملکرد اخیر زیرمدل‌ها:</span><span>${bwParts.join(' · ')}</span></div>`);
+  }
+
+  const headHtml =
+    `<div class="sm-head">` +
+    `<div class="sm-models-wrap">` +
+    `<span class="sm-title">مدل‌های هواشناسی</span>` +
+    `${modelChips.join('')}` +
+    `</div>` +
+    `<div class="sm-right-wrap">` +
+    `${metaParts.join('')}` +
+    `<details class="sm-details"><summary>جزئیات فنی</summary><div class="sm-details-body">${detailLines.join('')}</div></details>` +
+    `</div>` +
+    `</div>`;
+
+  const alertsHtml = alertChips.length > 0 ? `<div class="sm-alerts">${alertChips.join('')}</div>` : '';
+  return `<div class="submodel-bar">${headHtml}${alertsHtml}</div>`;
 }
 
 function resolutionSourceBarHtml(m: MarketRecord, citySlug: string): string {
   const loc = LOCATIONS[citySlug];
   const rawUnit = String(m.unit || loc?.unit || 'C').replace('°', '');
   const unitSym = `°${rawUnit}`;
+  const isF = rawUnit === 'F';
   const dateStr = m.date || '';
   const info = (m.resolve_source_info || {}) as Record<string, unknown>;
 
@@ -507,19 +584,19 @@ function resolutionSourceBarHtml(m: MarketRecord, citySlug: string): string {
   const station = String(info.station || loc?.station || '').trim();
   const region = loc?.region || 'intl';
 
-  let sourceLabel: string;
+  let shortSourceName: string;
   let providerNote: string;
   let url: string;
   if (sourceCode === 'wunderground') {
-    sourceLabel = String(info.source_label || `Wunderground (${station})`);
+    shortSourceName = station ? `Wunderground · ${station}` : 'Wunderground';
     providerNote = String(info.provider_note || (region === 'us' ? 'Weather.com / NWS' : 'Weather.com / ایستگاه فرودگاهی'));
     url = String(info.url || `https://www.wunderground.com/history/daily/${station}/date/${dateStr}`);
   } else if (sourceCode === 'hko') {
-    sourceLabel = String(info.source_label || `Hong Kong Observatory (${station})`);
+    shortSourceName = station ? `HKO · ${station}` : 'HKO';
     providerNote = String(info.provider_note || 'رصدخانه رسمی هنگ‌کنگ (HKO)');
     url = String(info.url || 'https://www.hko.gov.hk/en/wxinfo/currwx/fnd.htm');
   } else {
-    sourceLabel = String(info.source_label || `NOAA AviationWeather METAR (${station})`);
+    shortSourceName = station ? `NOAA METAR · ${station}` : 'NOAA METAR';
     providerNote = String(info.provider_note || (region === 'us' ? 'NWS / NOAA METAR' : 'گزارش رسمی METAR فرودگاهی'));
     url = String(info.url || `https://aviationweather.gov/data/metar/?id=${station}`);
   }
@@ -531,27 +608,6 @@ function resolutionSourceBarHtml(m: MarketRecord, citySlug: string): string {
     if (modelsRaw.gfs != null) fTemp = Number(Number(modelsRaw.gfs).toFixed(1));
     else if (m.forecast_mean_shadow != null) fTemp = Number(Number(m.forecast_mean_shadow).toFixed(1));
   }
-
-  let chg = Number(info.temp_change || 0);
-  let pct = Number(info.temp_pct_change || 0);
-  if (fTemp != null && Math.abs(chg) < 0.01 && m.forecast_mean != null) {
-    chg = Number((fTemp - Number(m.forecast_mean)).toFixed(1));
-    pct = Number(((chg / Math.max(1, Math.abs(fTemp))) * 100).toFixed(1));
-  }
-
-  const forecastChip =
-    fTemp != null
-      ? (() => {
-          const sign = chg > 0 ? '+' : '';
-          const pctSign = pct > 0 ? '+' : '';
-          const chgCls = chg > 0.04 ? 'chg-pos' : chg < -0.04 ? 'chg-neg' : 'chg-zero';
-          return (
-            `<span class="rs-pill"><span>پیش‌بینی منبع:</span> ` +
-            `<b class="ltr-inline" style="font-size:12px">${fTemp.toFixed(1)}${escapeHtml(unitSym)}</b> ` +
-            `<span class="${chgCls}" title="تغییرات پیش‌بینی منبع رزولوشن">(${sign}${chg.toFixed(1)}${escapeHtml(unitSym)} | ${pctSign}${pct.toFixed(1)}%)</span></span>`
-          );
-        })()
-      : '<span class="rs-pill" style="color:#64748b">پیش‌بینی منبع: —</span>';
 
   let targetBucket = info.target_bucket ? String(info.target_bucket) : '';
   if (!targetBucket && fTemp != null) {
@@ -568,10 +624,6 @@ function resolutionSourceBarHtml(m: MarketRecord, citySlug: string): string {
     if (!targetBucket) targetBucket = `${roundedT}${unitSym}`;
   }
 
-  const bucketChip = targetBucket
-    ? `<span class="rs-bucket-pill"><span>باکت هدف عوام:</span> <b class="ltr-inline">${escapeHtml(targetBucket)}</b></span>`
-    : '';
-
   const gapVal =
     fTemp != null && fSmart != null
       ? Number((fTemp - Number(fSmart)).toFixed(1))
@@ -579,21 +631,44 @@ function resolutionSourceBarHtml(m: MarketRecord, citySlug: string): string {
         ? Number(info.gap_vs_bot)
         : null;
 
-  const gapChip =
-    gapVal != null
-      ? `<span class="rs-gap-pill"><span>اختلاف با مدل ما:</span> <b class="ltr-inline">(${gapVal > 0 ? '+' : ''}${gapVal.toFixed(1)}${escapeHtml(unitSym)})</b></span>`
-      : '';
+  let chg = Number(info.temp_change || 0);
+  if (fTemp != null && Math.abs(chg) < 0.01 && m.forecast_mean != null) {
+    chg = Number((fTemp - Number(m.forecast_mean)).toFixed(1));
+  }
+  const chgTip =
+    fTemp != null && Math.abs(chg) >= 0.05
+      ? `تغییر نسبت به پیش‌بینی قبلی منبع: ${chg > 0 ? '+' : ''}${chg.toFixed(1)}${unitSym}`
+      : 'عددی که منبع رسمی تسویه برای این روز نمایش می‌دهد';
 
-  const leftPart =
-    '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px">' +
-    '<b style="color:#0f172a">🎯 منبع رزولوشن پلی‌مارکت (عموم بازار):</b> ' +
-    `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="rs-link" title="${escapeHtml(providerNote)}">🔗 ${escapeHtml(sourceLabel)}</a>` +
-    `${forecastChip}${bucketChip}${gapChip}</div>`;
+  const forecastPill =
+    fTemp != null
+      ? `<span class="rs-kv" title="${escapeHtml(chgTip)}"><span class="rs-k">عدد منبع:</span> <b class="ltr-inline">${fTemp.toFixed(1)}${escapeHtml(unitSym)}</b></span>`
+      : `<span class="rs-kv"><span class="rs-k">عدد منبع:</span> <b>—</b></span>`;
 
-  const rightPart =
-    '<div class="rs-zero-weight">⚖️ وزن در سیگنال: <b style="color:#0f172a">۰٪</b> (صرفاً جهت رصد اعداد معامله‌گران عوام)</div>';
+  const bucketPill = targetBucket
+    ? `<span class="rs-kv rs-kv-bucket" title="بازه‌ای که بر اساس عدد منبع رسمی انتظار می‌رود برنده شود"><span class="rs-k">بازه هدف منبع:</span> <b class="ltr-inline">${escapeHtml(targetBucket)}</b></span>`
+    : '';
 
-  return `<div class="resolution-source-bar">${leftPart}${rightPart}</div>`;
+  let gapPill = '';
+  if (gapVal != null) {
+    const absG = Math.abs(gapVal);
+    const alignedThresh = isF ? 1.0 : 0.6;
+    const largeThresh = isF ? 2.5 : 1.4;
+    const word = absG <= alignedThresh ? 'هم‌نظر' : gapVal > 0 ? 'منبع گرم‌تر' : 'منبع سردتر';
+    const cls = absG <= alignedThresh ? 'rs-kv rs-kv-ok' : absG >= largeThresh ? 'rs-kv rs-kv-warn' : 'rs-kv';
+    gapPill = `<span class="${cls}" title="اختلاف عدد منبع رسمی نسبت به پیش‌بینی نهایی ربات (${word})"><span class="rs-k">اختلاف با ربات:</span> <b class="ltr-inline">${gapVal > 0 ? '+' : ''}${gapVal.toFixed(1)}${escapeHtml(unitSym)}</b> <span class="rs-note">(${word})</span></span>`;
+  }
+
+  return (
+    `<div class="resolution-source-bar">` +
+    `<div class="rs-main">` +
+    `<span class="rs-title">منبع نتیجه</span>` +
+    `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="rs-link" title="باز کردن ${escapeHtml(providerNote)}">${escapeHtml(shortSourceName)} ↗</a>` +
+    `${forecastPill}${bucketPill}${gapPill}` +
+    `</div>` +
+    `<span class="rs-zero-weight" title="این عدد فقط برای دیدن انتظار معامله‌گران نمایش داده می‌شود و هیچ اثری روی پیش‌بینی ربات ندارد.">فقط نمایشی (۰٪ وزن)</span>` +
+    `</div>`
+  );
 }
 
 function dateBlockHtml(
@@ -988,55 +1063,179 @@ function dailyPnlSectionHtml(store: WeatherDataStore, locks: LockRecord[]): stri
     closed_manual: 'حذف دستی',
   };
 
-  const renderDayBlock = (date: string, dayLocks: LockRecord[], openAttr: string): string => {
-    const pcts: number[] = [];
-    const rows: string[] = [];
-    for (const l of dayLocks) {
-      const { pct } = calcCentConsistentPct(l.entry_price, l.exit_price);
-      if (pct != null) pcts.push(pct);
-      const mkt = store.getMarketByKey(l.city, l.date, l.market_type === 'min' ? 'min' : 'max');
+  const resultToneClass = (pct: number, pnlUsd: number | null): 'is-win' | 'is-loss' | 'is-flat' => {
+    const val = pnlUsd != null ? pnlUsd : pct;
+    if (val > 0.0001) return 'is-win';
+    if (val < -0.0001) return 'is-loss';
+    return 'is-flat';
+  };
+
+  const formatRecordLabel = (winCount: number, lossCount: number, flatCount: number): string => {
+    const parts = [`${winCount} برد`, `${lossCount} باخت`];
+    if (flatCount > 0) parts.push(`${flatCount} سربه‌سر`);
+    return parts.join(' • ');
+  };
+
+  const renderGroupCard = (group: DailyMarketGroup): string => {
+    const mkt = store.getMarketByKey(group.city, group.date, group.marketType);
+    const polyUrl = buildPolymarketUrl(group.city, group.date, group.marketType === 'min');
+    const isMulti = group.tradeCount > 1;
+    const tone = resultToneClass(group.combinedPct, group.totalPnlUsd);
+    const pctText = formatSignedPct(group.combinedPct);
+    const usdText = group.totalPnlUsd != null ? formatSignedUsd(group.totalPnlUsd) : '';
+    const capText = group.totalUsdc != null ? `$${group.totalUsdc.toFixed(2)}` : '';
+
+    const rowsHtml = group.positions.map((pos) => {
+      const l = pos.lock;
       const label = store.findBucketLabel(mkt, l.market_id);
-      const name = getCityName(l.city);
+      const sideBadge =
+        l.side === 'NO'
+          ? '<span class="daily-side-badge side-no">NO</span>'
+          : '<span class="daily-side-badge side-yes">YES</span>';
       const reason =
         l.latched_exit_reason === 'PROFIT_RATCHET'
           ? '🔒 قفل سود پلکانی (Ratchet)'
           : reasonMap[l.status] || 'حذف دستی';
-      const entryStr = l.entry_price != null ? l.entry_price.toFixed(3) : '-';
-      const exitStr = l.exit_price != null ? l.exit_price.toFixed(3) : '-';
-      const css = (pct ?? 0) >= 0 ? 'win' : 'loss';
-      const pctStr = pct != null ? `<span class="${css}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span>` : '-';
-      rows.push(
-        `<tr><td>${escapeHtml(name)}</td><td class="ltr-inline">${escapeHtml(l.date)}</td>` +
-          `<td class="ltr-inline">${escapeHtml(label)}</td><td class="ltr-inline">${entryStr}</td>` +
-          `<td class="ltr-inline">${exitStr}</td><td class="ltr-inline">${pctStr}</td><td>${escapeHtml(reason)}</td></tr>`,
+      const entryStr = pos.entryCents != null ? `${pos.entryCents}¢` : '-';
+      const exitStr = pos.exitCents != null ? `${pos.exitCents}¢` : '-';
+      const capStr = pos.usdcAmount != null ? `$${pos.usdcAmount.toFixed(2)}` : '-';
+      const posCss = (pos.pct ?? 0) > 0 ? 'win' : (pos.pct ?? 0) < 0 ? 'loss' : '';
+      const pctStr = pos.pct != null ? `<span class="${posCss}">${formatSignedPct(pos.pct)}</span>` : '-';
+      const usdCss = (pos.pnlUsd ?? 0) > 0 ? 'win' : (pos.pnlUsd ?? 0) < 0 ? 'loss' : '';
+      const usdStr = pos.pnlUsd != null ? `<span class="${usdCss}">${formatSignedUsd(pos.pnlUsd)}</span>` : '-';
+      return (
+        `<tr>` +
+        `<td class="ltr-inline" style="font-weight:700">${escapeHtml(label)}</td>` +
+        `<td>${sideBadge}</td>` +
+        `<td class="ltr-inline">${capStr}</td>` +
+        `<td class="ltr-inline">${entryStr}</td>` +
+        `<td class="ltr-inline">${exitStr}</td>` +
+        `<td class="ltr-inline">${pctStr}</td>` +
+        `<td class="ltr-inline">${usdStr}</td>` +
+        `<td>${escapeHtml(reason)}</td>` +
+        `</tr>`
       );
-    }
-    const avgPct = pcts.length > 0 ? pcts.reduce((a, b) => a + b, 0) / pcts.length : 0;
-    const summaryCss = avgPct >= 0 ? 'win' : 'loss';
-    const tableHtml =
-      '<table><thead><tr><th>شهر</th><th>تاریخ هدف</th><th>باکت</th><th>ورود</th>' +
-      `<th>خروج</th><th>درصد</th><th>دلیل</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    });
+
+    const multiTag = isMulti
+      ? `<span class="daily-group-chip is-shared">${group.tradeCount} پوزیشن هم‌بازار</span>`
+      : '<span class="daily-group-chip">۱ پوزیشن</span>';
+    const recordTag = isMulti
+      ? `<span class="daily-group-chip">${escapeHtml(formatRecordLabel(group.winCount, group.lossCount, group.flatCount))}</span>`
+      : '';
+    const capChip = capText
+      ? `<span class="daily-group-chip">سرمایه: <span class="ltr-inline">${capText}</span></span>`
+      : '';
+    const resultDetail = usdText
+      ? `<span class="daily-result-nums ltr-inline"><b>${usdText}</b><span class="daily-result-pct">(${pctText})</span></span>`
+      : `<b class="daily-result-nums ltr-inline">${pctText}</b>`;
+    const resultLabel = group.hasWeightedRoi ? 'برآیند نهایی:' : isMulti ? 'میانگین برآیند:' : 'برآیند:';
+
     return (
-      `<details class="date-block"${openAttr}>` +
-      `<summary><b class="ltr-inline">${escapeHtml(date)}</b> — <span class="${summaryCss} ltr-inline">${avgPct >= 0 ? '+' : ''}${avgPct.toFixed(1)}%</span> ` +
-      `<span style="font-size:12px;color:var(--text-dim);margin-right:6px">(${dayLocks.length} معامله بسته‌شده)</span></summary>` +
-      `<div class="table-scroll">${tableHtml}</div></details>`
+      `<div class="daily-market-group${isMulti ? ' is-multi' : ''}" data-group-key="${escapeHtml(group.key)}" data-market-type="${group.marketType}">` +
+      '<div class="daily-market-group-head">' +
+      '<div class="daily-group-identity">' +
+      `<a class="daily-group-city" href="${escapeHtml(polyUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(group.cityName)}</a>` +
+      `<span class="daily-group-date ltr-inline">${escapeHtml(group.date)}</span>` +
+      multiTag +
+      recordTag +
+      capChip +
+      '</div>' +
+      `<div class="daily-group-result ${tone}">` +
+      `<span class="daily-result-label">${resultLabel}</span>` +
+      resultDetail +
+      '</div>' +
+      '</div>' +
+      '<div class="table-scroll daily-group-table-wrap">' +
+      '<table class="daily-group-table"><thead><tr>' +
+      '<th>باکت</th><th>سمت</th><th>سرمایه</th><th>ورود</th><th>خروج</th><th>درصد</th><th>سود/زیان ($)</th><th>دلیل</th>' +
+      `</tr></thead><tbody>${rowsHtml.join('')}</tbody></table>` +
+      '</div>' +
+      '</div>'
     );
   };
 
-  const sortedDates = [...daily.keys()].sort((a, b) => b.localeCompare(a));
-  const visibleDates = sortedDates.slice(0, DAILY_PNL_VISIBLE_DAYS);
-  const olderDates = sortedDates.slice(DAILY_PNL_VISIBLE_DAYS);
+  const renderMarketTypeTopSection = (
+    marketType: 'max' | 'min',
+    dateMap: Map<string, LockRecord[]>,
+  ): string => {
+    if (dateMap.size === 0) return '';
+    const isMax = marketType === 'max';
+    const title = isMax ? '🔥 گزارش روزانه — بازارهای بیشینه (MAX)' : '❄️ گزارش روزانه — بازارهای کمینه (MIN)';
+    const sectionCls = isMax ? 'daily-section-max' : 'daily-section-min';
+    const allLocksForType = [...dateMap.values()].flat();
+    const overall = groupDailyClosedLocks(allLocksForType)[marketType];
+    const overallTone = resultToneClass(overall.combinedPct, overall.totalPnlUsd);
+    const overallText =
+      overall.totalPnlUsd != null
+        ? `${formatSignedUsd(overall.totalPnlUsd)} (${formatSignedPct(overall.combinedPct)})`
+        : formatSignedPct(overall.combinedPct);
 
-  const blocks = visibleDates.map((d) => renderDayBlock(d, daily.get(d)!, ' open'));
-  if (olderDates.length > 0) {
-    const olderHtml = olderDates.map((d) => renderDayBlock(d, daily.get(d)!, '')).join('');
-    blocks.push(
-      `<details class="city-block"><summary>نمایش روزهای قدیمی‌تر (${olderDates.length} روز)</summary>${olderHtml}</details>`,
+    const renderDayBlock = (date: string, dayLocks: LockRecord[], openAttr: string): string => {
+      const section = groupDailyClosedLocks(dayLocks)[marketType];
+      const summaryCss = (section.totalPnlUsd ?? section.combinedPct) >= 0 ? 'win' : 'loss';
+      const dayText =
+        section.totalPnlUsd != null
+          ? `${formatSignedUsd(section.totalPnlUsd)} (${formatSignedPct(section.combinedPct)})`
+          : formatSignedPct(section.combinedPct);
+      const groupsHtml = section.groups.map(renderGroupCard).join('');
+
+      return (
+        `<details class="date-block daily-day-block"${openAttr} data-daily-date="${escapeHtml(date)}" data-daily-market-type="${marketType}">` +
+        '<summary class="daily-day-summary">' +
+        `<b class="ltr-inline">${escapeHtml(date)}</b>` +
+        `<span>—</span>` +
+        `<span class="${summaryCss} ltr-inline">${escapeHtml(dayText)}</span>` +
+        `<span class="daily-day-meta">(${section.groupCount} بازار • ${section.tradeCount} پوزیشن • ${escapeHtml(formatRecordLabel(section.winCount, section.lossCount, section.flatCount))})</span>` +
+        '</summary>' +
+        `<div class="daily-market-groups">${groupsHtml}</div>` +
+        '</details>'
+      );
+    };
+
+    const sortedDates = [...dateMap.keys()].sort((a, b) => b.localeCompare(a));
+    const visibleDates = sortedDates.slice(0, DAILY_PNL_VISIBLE_DAYS);
+    const olderDates = sortedDates.slice(DAILY_PNL_VISIBLE_DAYS);
+
+    const blocks = visibleDates.map((d) => renderDayBlock(d, dateMap.get(d)!, ' open'));
+    if (olderDates.length > 0) {
+      const olderHtml = olderDates.map((d) => renderDayBlock(d, dateMap.get(d)!, '')).join('');
+      blocks.push(
+        `<details class="city-block daily-older-block"><summary>نمایش روزهای قدیمی‌تر ${isMax ? 'بیشینه' : 'کمینه'} (${olderDates.length} روز)</summary>${olderHtml}</details>`,
+      );
+    }
+
+    return (
+      `<section class="daily-market-section daily-top-section ${sectionCls}" data-daily-top-section="${marketType}">` +
+      '<div class="daily-market-section-head">' +
+      '<div class="daily-market-section-title">' +
+      `<span>${title}</span>` +
+      `<span class="daily-section-meta">${dateMap.size} روز • ${overall.groupCount} بازار • ${overall.tradeCount} معامله</span>` +
+      `<span class="daily-section-meta">${escapeHtml(formatRecordLabel(overall.winCount, overall.lossCount, overall.flatCount))}</span>` +
+      '</div>' +
+      `<div class="daily-group-result ${overallTone}"><span class="daily-result-label">کل ${isMax ? 'بیشینه' : 'کمینه'}:</span><b class="daily-result-nums ltr-inline">${escapeHtml(overallText)}</b></div>` +
+      '</div>' +
+      blocks.join('') +
+      '</section>'
     );
+  };
+
+  const maxDaily = new Map<string, LockRecord[]>();
+  const minDaily = new Map<string, LockRecord[]>();
+  for (const [date, dayLocks] of daily.entries()) {
+    const maxArr = dayLocks.filter((l) => l.market_type !== 'min');
+    const minArr = dayLocks.filter((l) => l.market_type === 'min');
+    if (maxArr.length > 0) maxDaily.set(date, maxArr);
+    if (minArr.length > 0) minDaily.set(date, minArr);
   }
 
-  return `<h2 id="daily-section">📅 گزارش روزانه (بر اساس تاریخ بسته‌شدن به وقت ایران)</h2>${blocks.join('')}`;
+  return (
+    '<h2 id="daily-section">📅 گزارش روزانه (بر اساس تاریخ بسته‌شدن به وقت ایران)</h2>' +
+    '<div class="daily-top-sections-stack">' +
+    renderMarketTypeTopSection('max', maxDaily) +
+    renderMarketTypeTopSection('min', minDaily) +
+    '</div>'
+  );
 }
 
 function historyTableHtml(store: WeatherDataStore): {
@@ -1135,7 +1334,7 @@ function buildAccuracyTabHtml(store: WeatherDataStore, profiles: Map<string, Cit
       `<tr data-city-name="${escapeHtml(p.city_name)}" data-mtype="${p.market_type}" data-is-us="${isUsAttr}"${displayStyle}>` +
       `<td>${idx + 1}</td><td><b>${escapeHtml(p.city_name)}</b>${usFlag}</td><td>${mtypeLabel}</td>` +
       `<td><span class="form-badge form-${p.form_status}">${escapeHtml(p.form_label)}</span></td>` +
-      `<td><b>${p.recent_hit_pct}%</b></td><td style="color:var(--blue);font-weight:600">${p.recent_within1_pct}%</td>` +
+      `<td title="بر اساس ${p.recent_n} روز تسویه‌شده"><b>${p.recent_hit_pct}%</b> <span style="font-size:10.5px;color:var(--muted)">(${p.recent_n} روز)</span></td><td style="color:var(--blue);font-weight:600">${p.recent_within1_pct}%</td>` +
       `<td>${oldStr}</td><td class="ltr-inline">${deltaHtml}</td>` +
       `<td class="ltr-inline">${p.recent_mae}°${p.unit}</td><td class="ltr-inline">${calVsRaw}</td>` +
       `<td class="ltr-inline">${bestSm}</td><td>${gateBadgeHtml(p.gate_decision)}</td><td>${advice}</td></tr>`
@@ -1401,17 +1600,56 @@ td.ltr-inline,th.ltr-inline{display:table-cell}
 .chg-pos{color:var(--green);font-weight:600;font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px;font-family:"Inter","Vazirmatn",sans-serif}
 .chg-neg{color:var(--red);font-weight:600;font-size:11.5px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px;font-family:"Inter","Vazirmatn",sans-serif}
 .chg-zero{color:var(--text-dim);font-size:11px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-right:3px;font-family:"Inter","Vazirmatn",sans-serif}
-.submodel-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-top:8px;font-size:11.5px;color:var(--text-dim)}
-.sm-chip{padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);direction:ltr;unicode-bidi:embed;display:inline-block;margin-left:4px;font-size:11px}
-.sm-best{background:var(--green-bg);color:var(--green);border-color:#16a34a55;font-weight:600}
-.sm-worst{background:var(--red-bg);color:var(--red);border-color:#dc262644;text-decoration:line-through;opacity:0.75}
-.resolution-source-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin-top:6px;font-size:11.5px;color:#334155}
-.rs-link{padding:2px 8px;border-radius:6px;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;font-weight:600;font-size:11px;direction:ltr;unicode-bidi:embed;display:inline-block;margin-left:4px;text-decoration:none}
+.submodel-bar{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:7px 10px;margin-top:8px;font-size:11px;color:var(--text-dim);display:flex;flex-direction:column;gap:5px}
+.sm-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
+.sm-models-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.sm-right-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.sm-title{color:var(--text);font-weight:700;font-size:11px;margin-left:2px;white-space:nowrap}
+.sm-chip{padding:2px 7px;border-radius:5px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);direction:ltr;unicode-bidi:isolate;display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-family:"Inter","Vazirmatn",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sm-chip b{font-weight:700;font-size:10px;color:#334155}
+.sm-w{color:#64748b;font-weight:600;padding-left:4px;border-left:1px solid #cbd5e1;font-size:10px}
+.sm-w-shadow{direction:rtl;font-family:"Vazirmatn",sans-serif}
+.sm-best{background:#f0fdf4;color:#166534;border-color:#86efac}
+.sm-best b,.sm-best .sm-w{color:#15803d;border-left-color:#86efac}
+.sm-worst{background:#fef2f2;color:#991b1b;border-color:#fecaca}
+.sm-worst b,.sm-worst .sm-w{color:#b91c1c;border-left-color:#fecaca}
+.sm-shadow{background:#f8fafc;border-style:dashed;color:#64748b}
+.sm-meta{font-size:10.5px;color:#475569;padding:2px 7px;border-radius:5px;background:#f8fafc;border:1px solid #e2e8f0;white-space:nowrap}
+.sm-meta-ok{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.sm-meta-warn{background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+.sm-meta-obs{background:#fffbeb;border-color:#fcd34d;color:#92400e;font-weight:600}
+.sm-alerts{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding-top:4px;border-top:1px dashed #e2e8f0}
+.sm-tag{padding:2px 7px;border-radius:5px;font-size:10.5px;font-weight:600;border:1px solid transparent;white-space:normal;line-height:1.5;max-width:100%}
+.sm-tag-gold{background:#fef9c3;color:#854d0e;border-color:#fde047}
+.sm-tag-indigo{background:#eef2ff;color:#3730a3;border-color:#c7d2fe}
+.sm-tag-teal{background:#f0fdfa;color:#0f766e;border-color:#99f6e4}
+.sm-tag-blue{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.sm-tag-orange{background:#fff7ed;color:#c2410c;border-color:#fdba74}
+.sm-tag-red{background:#fef2f2;color:#b91c1c;border-color:#fca5a5}
+.sm-details{position:relative;display:inline-block}
+.sm-details summary{list-style:none;display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:10.5px;font-weight:600;color:#2563eb;padding:2px 8px;border-radius:5px;border:1px solid #bfdbfe;background:#eff6ff;white-space:nowrap;user-select:none}
+.sm-details summary::-webkit-details-marker{display:none}
+.sm-details summary::marker{display:none;content:""}
+.sm-details summary::after{content:"▾";font-size:9px;line-height:1}
+.sm-details[open] summary{background:#dbeafe}
+.sm-details[open] summary::after{content:"▴"}
+.sm-details-body{margin-top:6px;padding:8px 11px;border-radius:7px;background:#f8fafc;border:1px solid #cbd5e1;color:#334155;font-size:11px;line-height:1.65;display:flex;flex-direction:column;gap:4px;width:min(420px,82vw);position:absolute;left:0;z-index:20;box-shadow:0 8px 22px rgba(15,23,42,0.1)}
+.sm-detail-row{display:flex;flex-wrap:wrap;gap:4px 6px}
+.sm-detail-k{color:#0f172a;font-weight:700;white-space:nowrap}
+@media (max-width:720px){.sm-details-body{position:static;width:100%;max-width:100%;box-shadow:none}.sm-right-wrap{width:100%}}
+.resolution-source-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;margin-top:5px;font-size:11px;color:#334155}
+.rs-main{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px}
+.rs-title{color:#0f172a;font-weight:700;font-size:11px;white-space:nowrap}
+.rs-link{padding:2px 7px;border-radius:5px;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;font-weight:600;font-size:10.5px;direction:ltr;unicode-bidi:isolate;display:inline-block;text-decoration:none;white-space:nowrap}
 .rs-link:hover{background:#dbeafe;text-decoration:none}
-.rs-pill{padding:2px 9px;border-radius:6px;border:1px solid #cbd5e1;background:#ffffff;color:#0f172a;font-weight:600;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;margin-left:4px}
-.rs-bucket-pill{padding:2px 8px;border-radius:6px;border:1px solid #fde68a;background:#fef3c7;color:#92400e;font-weight:600;font-size:11px;display:inline-flex;align-items:center;gap:4px;margin-left:4px}
-.rs-gap-pill{padding:2px 8px;border-radius:6px;border:1px solid #e2e8f0;background:#f1f5f9;color:#475569;font-size:11px;display:inline-flex;align-items:center;gap:4px;margin-left:4px}
-.rs-zero-weight{font-size:10.5px;color:#64748b;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;padding:2px 8px;font-weight:500}
+.rs-kv{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;background:#ffffff;border:1px solid #e2e8f0;font-size:10.5px;color:#0f172a;white-space:nowrap}
+.rs-k{color:#64748b;font-weight:500}
+.rs-kv-bucket{background:#fefce8;border-color:#fde68a;color:#854d0e}
+.rs-kv-bucket .rs-k{color:#a16207}
+.rs-kv-ok{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.rs-kv-warn{background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+.rs-note{font-size:10px;opacity:0.85}
+.rs-zero-weight{font-size:10px;color:#64748b;background:#ffffff;border:1px dashed #cbd5e1;border-radius:5px;padding:2px 7px;font-weight:500;white-space:nowrap}
 .locked-section{border:1px solid #16a34a55;background:var(--green-bg)}
 .table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface)}
 table{width:100%;min-width:580px;border-collapse:collapse;font-size:13px;background:var(--surface);font-variant-numeric:tabular-nums}
@@ -1439,6 +1677,43 @@ tr:hover td{background:rgba(246,248,251,0.65)}
 .empty{color:var(--text-dim);font-style:italic;padding:14px 4px;text-align:center}
 .win{color:var(--green);font-weight:600}
 .loss{color:var(--red);font-weight:600}
+.daily-day-summary{flex-wrap:wrap;gap:8px}
+.daily-day-meta{font-size:12px;color:var(--text-dim);font-weight:500}
+.daily-split-chip{font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid;white-space:nowrap}
+.daily-split-chip.is-max{background:#fff7ed;color:#c2410c;border-color:#fdba74}
+.daily-split-chip.is-min{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.daily-sections-stack{display:flex;flex-direction:column;gap:12px;margin-top:10px}
+.daily-market-section{border-radius:10px;border:1px solid var(--border);padding:10px 12px;background:var(--surface-2)}
+.daily-section-max{border-color:#fed7aa;background:#fffbf5}
+.daily-section-min{border-color:#bfdbfe;background:#f8fbff}
+.daily-market-section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(15,23,42,0.08)}
+.daily-market-section-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13.5px;font-weight:800;color:var(--text)}
+.daily-section-meta{font-size:11.5px;font-weight:600;color:var(--text-dim);background:#fff;border:1px solid var(--border);border-radius:6px;padding:2px 8px}
+.daily-top-sections-stack{display:flex;flex-direction:column;gap:18px;margin-top:8px}
+.daily-top-section{border-radius:12px;padding:14px 16px;box-shadow:0 1px 3px rgba(15,23,42,0.04)}
+.daily-older-block{margin-top:10px;margin-bottom:0}
+.daily-market-groups{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.daily-market-group{background:#fff;border:1px solid var(--border);border-radius:9px;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,0.03)}
+.daily-market-group.is-multi{border-color:#cbd5e1;box-shadow:0 1px 4px rgba(15,23,42,0.06)}
+.daily-market-group-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--surface-2);border-bottom:1px solid var(--border)}
+.daily-group-identity{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.daily-group-city{font-size:13.5px;font-weight:800;color:var(--text)}
+.daily-group-city:hover{color:var(--accent)}
+.daily-group-date{font-size:12px;font-weight:600;color:var(--text-dim);background:#fff;border:1px solid var(--border);border-radius:6px;padding:1px 7px}
+.daily-group-chip{font-size:11px;font-weight:600;color:var(--text-dim);background:#fff;border:1px solid var(--border);border-radius:6px;padding:1px 7px;white-space:nowrap}
+.daily-group-chip.is-shared{background:var(--purple-bg);color:var(--purple);border-color:#d8b4fe;font-weight:700}
+.daily-group-result{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:7px;border:1px solid;white-space:nowrap}
+.daily-group-result.is-win{background:var(--green-bg);color:var(--green);border-color:#86efac}
+.daily-group-result.is-loss{background:var(--red-bg);color:var(--red);border-color:#fca5a5}
+.daily-group-result.is-flat{background:#f1f5f9;color:var(--text-dim);border-color:var(--border-strong)}
+.daily-result-label{font-weight:600;font-size:11px}
+.daily-result-nums{display:inline-flex;align-items:center;gap:4px;direction:ltr;unicode-bidi:isolate}
+.daily-result-pct{font-weight:600;font-size:11.5px;opacity:0.9}
+.daily-group-table-wrap{margin-top:0;border:none;border-radius:0}
+.daily-group-table{min-width:560px}
+.daily-side-badge{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:5px;border:1px solid}
+.daily-side-badge.side-yes{background:var(--green-bg);color:var(--green);border-color:#86efac}
+.daily-side-badge.side-no{background:var(--red-bg);color:var(--red);border-color:#fca5a5}
 .history-filters{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center;justify-content:space-between}
 .history-filters select{background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:8px 12px;font-size:12.5px;font-family:inherit}
 .download-btn{display:inline-block;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 16px;font-size:12.5px;font-weight:600;text-decoration:none}
