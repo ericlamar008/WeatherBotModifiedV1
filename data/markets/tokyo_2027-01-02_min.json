@@ -5,7 +5,7 @@
   "unit": "C",
   "status": "open",
   "market_type": "min",
-  "hours_left": 5.7,
+  "hours_left": 5.37,
   "time_status": "local_day_open",
   "last_scan": "2027-01-02T02:15:53.790Z",
   "last_lite_refresh": "2027-01-02T07:45:50.559Z",
@@ -29,7 +29,7 @@
     "gfs": 3
   },
   "model_spread": 1.38,
-  "observed_intraday_temp": 6,
+  "observed_intraday_temp": 7,
   "observed_intraday_date": "2027-01-02",
   "observed_intraday_source": "metar",
   "metar_latest_temp": 7,
@@ -171,10 +171,10 @@
       "model_prob_6h_change": -0.0972,
       "model_prob_10m_change": -0.0972,
       "model_prob_change": -0.0972,
-      "prev_10m_yes_price": 0.038,
-      "yes_price_10m_change": 0.01,
-      "yes_price_10m_pct_change": 26.3,
-      "yes_price_change": 0.01
+      "prev_10m_yes_price": 0.048,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
+      "yes_price_change": 0
     },
     {
       "question": "Will the lowest temperature in Tokyo be 1°C on January 2?",
@@ -205,10 +205,10 @@
       "model_prob_6h_change": -0.1104,
       "model_prob_10m_change": -0.1104,
       "model_prob_change": -0.1104,
-      "prev_10m_yes_price": 0.96,
-      "yes_price_10m_change": -0.01,
-      "yes_price_10m_pct_change": -1,
-      "yes_price_change": -0.01
+      "prev_10m_yes_price": 0.95,
+      "yes_price_10m_change": 0,
+      "yes_price_10m_pct_change": 0,
+      "yes_price_change": 0
     },
     {
       "question": "Will the lowest temperature in Tokyo be 2°C on January 2?",
@@ -397,7 +397,7 @@
       "yes_token_id": "1038424603369920295648091371846367920351873931322145535848924652155466418432",
       "no_token_id": "1038424603369920295648091371846367920351873931322145535848924652155466418433",
       "model_prob": 0,
-      "intraday_eliminated": true,
+      "intraday_eliminated": false,
       "belief_prob": 0.0002,
       "ev": null,
       "prev_scan6h_yes_price": 0.0005,
